@@ -37,6 +37,8 @@ pub struct Settings {
     pub hidden: bool,
     #[serde(default = "default_opacity")]
     pub opacity: f64,
+    #[serde(default)]
+    pub taskbar_icon: bool,
 }
 
 fn default_language() -> String {
@@ -65,6 +67,7 @@ impl Default for Settings {
             drag_disabled: false,
             hidden: false,
             opacity: OPACITY_DEFAULT,
+            taskbar_icon: false,
         }
     }
 }
@@ -81,6 +84,7 @@ pub struct SettingsView {
     pub drag_disabled: bool,
     pub hidden: bool,
     pub opacity: f64,
+    pub taskbar_icon: bool,
 }
 
 pub fn system_language() -> &'static str {
@@ -110,6 +114,7 @@ pub fn view(settings: &Settings) -> SettingsView {
         drag_disabled: settings.drag_disabled,
         hidden: settings.hidden,
         opacity: normalize_opacity(settings.opacity),
+        taskbar_icon: settings.taskbar_icon,
     }
 }
 

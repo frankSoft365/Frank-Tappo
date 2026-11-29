@@ -336,41 +336,45 @@ fn constrained_pet_position(
     Ok(clamp_pet_position(position, size, area, margin))
 }
 
+#[cfg(not(target_os = "windows"))]
 fn pet_window_size(window: &WebviewWindow) -> tauri::Result<PhysicalSize<u32>> {
-    #[cfg(target_os = "windows")]
-    {
-        windows_pet::visible_size(window)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        window.outer_size()
-    }
+    window.outer_size()
 }
 
 fn keep_pet_on_screen(window: &WebviewWindow) -> Result<(), String> {
-    let position = window.outer_position().map_err(|error| error.to_string())?;
-    let size = pet_window_size(window).map_err(|error| error.to_string())?;
-    let factor = window.scale_factor().map_err(|error| error.to_string())?;
-    let center = PhysicalPosition::new(
-        position.x as f64 + size.width as f64 / 2.0,
-        position.y as f64 + size.height as f64 / 2.0,
-    );
-    let bounded = constrained_pet_position(window, position, size, factor, center)?;
-    if bounded != position {
-        window
-            .set_position(bounded)
-            .map_err(|error| error.to_string())?;
+    // The Windows pet lives in a fixed overlay window sized to the work area;
+    // moving or resizing it would break every screen-space coordinate.
+    #[cfg(target_os = "windows")]
+    {
+        let _ = window;
+        Ok(())
     }
-    Ok(())
-}
-
-#[tauri::command]
-fn uses_native_pet_drag() -> bool {
-    cfg!(target_os = "windows")
+    #[cfg(not(target_os = "windows"))]
+    {
+        let position = window.outer_position().map_err(|error| error.to_string())?;
+        let size = pet_window_size(window).map_err(|error| error.to_string())?;
+        let factor = window.scale_factor().map_err(|error| error.to_string())?;
+        let center = PhysicalPosition::new(
+            position.x as f64 + size.width as f64 / 2.0,
+            position.y as f64 + size.height as f64 / 2.0,
+        );
+        let bounded = constrained_pet_position(window, position, size, factor, center)?;
+        if bounded != position {
+            window
+                .set_position(bounded)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 #[tauri::command]
 async fn start_pet_drag(window: WebviewWindow, offset: LogicalPosition<f64>) -> Result<(), String> {
+    // The Windows pet drags entirely in CSS inside the overlay window; moving
+    // the window there would break the overlay geometry. Only macOS moves frames.
+    if cfg!(target_os = "windows") {
+        return Ok(());
+    }
     if !offset.x.is_finite() || !offset.y.is_finite() {
         return Err("invalid drag offset".into());
     }
@@ -383,51 +387,24 @@ async fn start_pet_drag(window: WebviewWindow, offset: LogicalPosition<f64>) -> 
     {
         return Ok(());
     }
-    #[cfg(target_os = "windows")]
-    {
-        let app = window.app_handle().clone();
-        let (sender, mut receiver) = tauri::async_runtime::channel(1);
-        app.run_on_main_thread(move || {
-            let result = (|| {
-                let state = window.state::<AppState>();
-                if state.click_through.load(Ordering::Relaxed)
-                    || !window.is_visible().map_err(|error| error.to_string())?
-                {
-                    return Ok(());
-                }
-                *state.scale_anchor.lock().unwrap() = None;
-                if windows_pet::start(&window, offset)? {
-                    let scale = state.canvas.lock().unwrap().map(|canvas| canvas.scale);
-                    if let Some(scale) = scale {
-                        apply_pet_scale_on_main_thread(window.app_handle(), scale)?;
-                    }
-                    keep_pet_on_screen(&window)?;
-                }
-                Ok(())
-            })();
-            let _ = sender.try_send(result);
-        })
-        .map_err(|error| error.to_string())?;
-        receiver.recv().await.ok_or("native drag did not finish")?
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let state = window.state::<AppState>();
-        // The web view is pinned to the window frame's origin, not to the inset canvas rect,
-        // so a CSS point is `scale` window points measured from the frame corner. Adding
-        // CanvasGeometry.offset (the sub-point rounding of enclosing_frame) made every click
-        // land ~1pt left of the cursor, and absolute positioning accumulated that drift.
-        let offset = state.canvas.lock().unwrap().map_or(offset, |canvas| {
-            LogicalPosition::new(offset.x * canvas.scale, offset.y * canvas.scale)
-        });
-        *state.drag.lock().unwrap() = Some(PetDrag { offset });
-        *state.scale_anchor.lock().unwrap() = None;
-        Ok(())
-    }
+    let state = window.state::<AppState>();
+    // The web view is pinned to the window frame's origin, not to the inset canvas rect,
+    // so a CSS point is `scale` window points measured from the frame corner. Adding
+    // CanvasGeometry.offset (the sub-point rounding of enclosing_frame) made every click
+    // land ~1pt left of the cursor, and absolute positioning accumulated that drift.
+    let offset = state.canvas.lock().unwrap().map_or(offset, |canvas| {
+        LogicalPosition::new(offset.x * canvas.scale, offset.y * canvas.scale)
+    });
+    *state.drag.lock().unwrap() = Some(PetDrag { offset });
+    *state.scale_anchor.lock().unwrap() = None;
+    Ok(())
 }
 
 #[tauri::command]
 fn drag_pet(window: WebviewWindow, cursor: LogicalPosition<f64>) -> Result<(), String> {
+    if cfg!(target_os = "windows") {
+        return Ok(());
+    }
     let drag = *window.state::<AppState>().drag.lock().unwrap();
     let Some(drag) = drag else {
         return Ok(());
@@ -443,12 +420,82 @@ fn drag_pet(window: WebviewWindow, cursor: LogicalPosition<f64>) -> Result<(), S
 
 #[tauri::command]
 fn end_pet_drag(window: WebviewWindow, cursor: Option<LogicalPosition<f64>>) -> Result<(), String> {
+    if cfg!(target_os = "windows") {
+        return Ok(());
+    }
     let result = match cursor {
         Some(cursor) => drag_pet(window.clone(), cursor),
         None => Ok(()),
     };
     *window.state::<AppState>().drag.lock().unwrap() = None;
     result
+}
+
+/// Releases the clip region for pointer-captured dragging inside the overlay
+/// window; the window itself never moves.
+#[tauri::command]
+fn begin_overlay_pet_drag(window: WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_pet::begin_drag(&window)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+        Ok(())
+    }
+}
+
+/// Re-clamps the CSS-reported pet offset, tightens the clip region back to the
+/// pet and broadcasts the canonical position to the page.
+#[tauri::command]
+fn end_overlay_pet_drag(
+    window: WebviewWindow,
+    offset: Option<LogicalPosition<f64>>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let factor = window.scale_factor().map_err(|error| error.to_string())?;
+        let origin = window.outer_position().map_err(|error| error.to_string())?;
+        let state = window.state::<AppState>();
+        let Some(mut canvas) = *state.canvas.lock().unwrap() else {
+            return Ok(());
+        };
+        if let Some(offset) = offset {
+            if !offset.x.is_finite() || !offset.y.is_finite() {
+                return Ok(());
+            }
+            let center = PhysicalPosition::new(
+                origin.x as f64 + (offset.x + PET_BASE_WIDTH * canvas.scale / 2.0) * factor,
+                origin.y as f64 + (offset.y + PET_BASE_HEIGHT * canvas.scale / 2.0) * factor,
+            );
+            let (area, _) = pet_work_area(&window, factor, center)?;
+            let width = area.size.width as f64 / factor;
+            let height = area.size.height as f64 / factor;
+            let footprint = PET_BASE_WIDTH * canvas.scale;
+            canvas.offset = LogicalPosition::new(
+                offset.x.clamp(PET_MARGIN, (width - footprint - PET_MARGIN).max(PET_MARGIN)),
+                offset.y.clamp(PET_MARGIN, (height - footprint).max(PET_MARGIN)),
+            );
+            *state.canvas.lock().unwrap() = Some(canvas);
+        }
+        let position = PhysicalPosition::new(
+            origin.x as f64 + canvas.offset.x * factor,
+            origin.y as f64 + canvas.offset.y * factor,
+        );
+        let size = LogicalSize::new(
+            PET_BASE_WIDTH * canvas.scale,
+            PET_BASE_HEIGHT * canvas.scale,
+        )
+        .to_physical::<f64>(factor);
+        windows_pet::apply_canvas(&window, windows_pet::PetFrame { position, size })?;
+        emit_windows_canvas(window.app_handle(), &window, canvas.scale, canvas.offset)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, offset);
+        Ok(())
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
@@ -616,93 +663,23 @@ fn apply_pet_scale_on_main_thread(app: &AppHandle, scale: f64) -> Result<(), Str
     let window = app
         .get_webview_window("main")
         .ok_or("pet window not found")?;
-    let position = window.outer_position().map_err(|error| error.to_string())?;
-    let size = pet_window_size(&window).map_err(|error| error.to_string())?;
-    let factor = window.scale_factor().map_err(|error| error.to_string())?;
-    let previous = *app.state::<AppState>().scale_anchor.lock().unwrap();
-    let center = PhysicalPosition::new(
-        position.x as f64 + size.width as f64 / 2.0,
-        position.y as f64 + size.height as f64 / 2.0,
-    );
-    let (area, margin) = pet_work_area(&window, factor, center)?;
-    #[cfg(target_os = "macos")]
-    let mut anchor = {
-        use objc2_app_kit::NSWindow;
-        use objc2_core_graphics::{CGDisplayPixelsHigh, CGMainDisplayID};
-        use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-        let pointer = window.ns_window().map_err(|error| error.to_string())?;
-        // Tauri owns the NSWindow, and the complete resize runs on the main thread.
-        let native =
-            unsafe { pointer.cast::<NSWindow>().as_ref() }.ok_or("pet window unavailable")?;
-        let host = native.contentView().ok_or("pet content view unavailable")?;
-        let frame = native.frame();
-        let bounds = host.bounds();
-        let current_scale = frame.size.width / bounds.size.width;
-        let desktop_height = CGDisplayPixelsHigh(CGMainDisplayID()) as f64;
-        let rect = PhysicalRect {
-            position: PhysicalPosition::new(
-                (frame.origin.x - bounds.origin.x * current_scale) * factor,
-                (desktop_height - frame.origin.y
-                    + (bounds.origin.y - PET_BASE_HEIGHT) * current_scale)
-                    * factor,
-            ),
-            size: LogicalSize::new(
-                PET_BASE_WIDTH * current_scale,
-                PET_BASE_HEIGHT * current_scale,
-            )
-            .to_physical(factor),
-        };
-        let previous = previous.filter(|anchor| {
-            anchor.position == position && anchor.size == size && anchor.factor == factor
-        });
-        let (rect, anchor) = resized_canvas(
-            rect,
-            LogicalSize::new(PET_BASE_WIDTH * scale, PET_BASE_HEIGHT * scale).to_physical(factor),
-            area,
-            margin,
-            factor,
-            previous,
-        );
-        let canvas = macos_pet_frame(rect, factor, desktop_height);
-        let target = enclosing_frame(canvas);
-        if native.frame() != target {
-            native.setFrame_display(target, false);
-        }
-        let frame = native.frame();
-        host.setBounds(NSRect::new(
-            NSPoint::new(
-                (frame.origin.x - canvas.origin.x) / scale,
-                (frame.origin.y - canvas.origin.y) / scale,
-            ),
-            NSSize::new(frame.size.width / scale, frame.size.height / scale),
-        ));
-        native.displayIfNeeded();
-        *app.state::<AppState>().canvas.lock().unwrap() = Some(CanvasGeometry {
-            scale,
-            offset: LogicalPosition::new(
-                canvas.origin.x - frame.origin.x,
-                frame.origin.y + frame.size.height - canvas.origin.y - canvas.size.height,
-            ),
-        });
-        window
-            .emit("pet:canvas-scale", scale)
-            .map_err(|error| error.to_string())?;
-        anchor
-    };
     #[cfg(target_os = "windows")]
-    let mut anchor = {
+    {
+        let factor = window.scale_factor().map_err(|error| error.to_string())?;
         let state = app.state::<AppState>();
         let canvas = *state.canvas.lock().unwrap();
+        let origin = window.outer_position().map_err(|error| error.to_string())?;
         let rect = canvas.map_or(
             PhysicalRect {
-                position: position.cast(),
-                size: size.cast(),
+                position: origin.cast(),
+                size: LogicalSize::new(PET_BASE_WIDTH * scale, PET_BASE_HEIGHT * scale)
+                    .to_physical(factor),
             },
             |canvas| PhysicalRect {
                 position: PhysicalPosition::new(
-                    position.x as f64 + canvas.offset.x * factor,
-                    position.y as f64 + canvas.offset.y * factor,
+                    origin.x as f64 + canvas.offset.x * factor,
+                    origin.y as f64 + canvas.offset.y * factor,
                 ),
                 size: LogicalSize::new(
                     PET_BASE_WIDTH * canvas.scale,
@@ -711,82 +688,239 @@ fn apply_pet_scale_on_main_thread(app: &AppHandle, scale: f64) -> Result<(), Str
                 .to_physical(factor),
             },
         );
-        let previous = previous.filter(|anchor| {
-            anchor.position == position && anchor.size == size && anchor.factor == factor
-        });
-        let (rect, anchor) = resized_canvas(
+        // The overlay window is pinned to the work area; only the clip region
+        // and the pet's canvas offset ever change.
+        let center = PhysicalPosition::new(
+            rect.position.x + rect.size.width / 2.0,
+            rect.position.y + rect.size.height / 2.0,
+        );
+        let (area, margin) = pet_work_area(&window, factor, center)?;
+        windows_pet::place_overlay(&window, area)?;
+        let origin = window.outer_position().map_err(|error| error.to_string())?;
+        let (rect, _) = resized_canvas(
             rect,
             LogicalSize::new(PET_BASE_WIDTH * scale, PET_BASE_HEIGHT * scale).to_physical(factor),
             area,
             margin,
             factor,
-            previous,
+            None,
         );
-        let frame = windows_pet::enclose_canvas(rect, factor);
-        windows_pet::apply_canvas(&window, frame)?;
-        *state.canvas.lock().unwrap() = Some(CanvasGeometry {
-            scale,
-            offset: frame.offset,
-        });
-        let view = {
-            let mut current = state.windows_canvas.lock().unwrap();
-            let view = WindowsCanvasView {
-                scale,
-                offset: frame.offset,
-                revision: current.map_or(1, |view| view.revision + 1),
+        let offset = LogicalPosition::new(
+            (rect.position.x - origin.x as f64) / factor,
+            (rect.position.y - origin.y as f64) / factor,
+        );
+        windows_pet::apply_canvas(
+            &window,
+            windows_pet::PetFrame {
+                position: rect.position,
+                size: rect.size,
+            },
+        )?;
+        *state.canvas.lock().unwrap() = Some(CanvasGeometry { scale, offset });
+        return emit_windows_canvas(app, &window, scale, offset);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let position = window.outer_position().map_err(|error| error.to_string())?;
+        let size = pet_window_size(&window).map_err(|error| error.to_string())?;
+        let factor = window.scale_factor().map_err(|error| error.to_string())?;
+        let previous = *app.state::<AppState>().scale_anchor.lock().unwrap();
+        let center = PhysicalPosition::new(
+            position.x as f64 + size.width as f64 / 2.0,
+            position.y as f64 + size.height as f64 / 2.0,
+        );
+        let (area, margin) = pet_work_area(&window, factor, center)?;
+        #[cfg(target_os = "macos")]
+        let mut anchor = {
+            use objc2_app_kit::NSWindow;
+            use objc2_core_graphics::{CGDisplayPixelsHigh, CGMainDisplayID};
+            use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+            let pointer = window.ns_window().map_err(|error| error.to_string())?;
+            // Tauri owns the NSWindow, and the complete resize runs on the main thread.
+            let native =
+                unsafe { pointer.cast::<NSWindow>().as_ref() }.ok_or("pet window unavailable")?;
+            let host = native.contentView().ok_or("pet content view unavailable")?;
+            let frame = native.frame();
+            let bounds = host.bounds();
+            let current_scale = frame.size.width / bounds.size.width;
+            let desktop_height = CGDisplayPixelsHigh(CGMainDisplayID()) as f64;
+            let rect = PhysicalRect {
+                position: PhysicalPosition::new(
+                    (frame.origin.x - bounds.origin.x * current_scale) * factor,
+                    (desktop_height - frame.origin.y
+                        + (bounds.origin.y - PET_BASE_HEIGHT) * current_scale)
+                        * factor,
+                ),
+                size: LogicalSize::new(
+                    PET_BASE_WIDTH * current_scale,
+                    PET_BASE_HEIGHT * current_scale,
+                )
+                .to_physical(factor),
             };
-            *current = Some(view);
-            view
+            let previous = previous.filter(|anchor| {
+                anchor.position == position && anchor.size == size && anchor.factor == factor
+            });
+            let (rect, anchor) = resized_canvas(
+                rect,
+                LogicalSize::new(PET_BASE_WIDTH * scale, PET_BASE_HEIGHT * scale)
+                    .to_physical(factor),
+                area,
+                margin,
+                factor,
+                previous,
+            );
+            let canvas = macos_pet_frame(rect, factor, desktop_height);
+            let target = enclosing_frame(canvas);
+            if native.frame() != target {
+                native.setFrame_display(target, false);
+            }
+            let frame = native.frame();
+            host.setBounds(NSRect::new(
+                NSPoint::new(
+                    (frame.origin.x - canvas.origin.x) / scale,
+                    (frame.origin.y - canvas.origin.y) / scale,
+                ),
+                NSSize::new(frame.size.width / scale, frame.size.height / scale),
+            ));
+            native.displayIfNeeded();
+            *app.state::<AppState>().canvas.lock().unwrap() = Some(CanvasGeometry {
+                scale,
+                offset: LogicalPosition::new(
+                    canvas.origin.x - frame.origin.x,
+                    frame.origin.y + frame.size.height - canvas.origin.y - canvas.size.height,
+                ),
+            });
+            window
+                .emit("pet:canvas-scale", scale)
+                .map_err(|error| error.to_string())?;
+            anchor
         };
-        window
-            .emit("pet:windows-canvas", view)
-            .map_err(|error| error.to_string())?;
-        anchor
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let mut anchor = {
+            window
+                .set_size(LogicalSize::new(
+                    PET_BASE_WIDTH * scale,
+                    PET_BASE_HEIGHT * scale,
+                ))
+                .map_err(|error| error.to_string())?;
+            let new_size = window.outer_size().map_err(|error| error.to_string())?;
+            let anchor = resized_anchor(position, size, new_size, area, margin, factor, previous);
+            window
+                .set_position(anchor.position)
+                .map_err(|error| error.to_string())?;
+            anchor
+        };
+        anchor.position = window.outer_position().map_err(|error| error.to_string())?;
+        anchor.size = pet_window_size(&window).map_err(|error| error.to_string())?;
+        let actual_factor = window.scale_factor().map_err(|error| error.to_string())?;
+        *app.state::<AppState>().scale_anchor.lock().unwrap() =
+            (actual_factor == factor).then_some(anchor);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn emit_windows_canvas(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    scale: f64,
+    offset: LogicalPosition<f64>,
+) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let view = {
+        let mut current = state.windows_canvas.lock().unwrap();
+        let view = WindowsCanvasView {
+            scale,
+            offset,
+            revision: current.map_or(1, |view| view.revision + 1),
+        };
+        *current = Some(view);
+        view
     };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut anchor = {
-        window
-            .set_size(LogicalSize::new(
-                PET_BASE_WIDTH * scale,
-                PET_BASE_HEIGHT * scale,
-            ))
-            .map_err(|error| error.to_string())?;
-        let new_size = window.outer_size().map_err(|error| error.to_string())?;
-        let anchor = resized_anchor(position, size, new_size, area, margin, factor, previous);
-        window
-            .set_position(anchor.position)
-            .map_err(|error| error.to_string())?;
-        anchor
-    };
-    anchor.position = window.outer_position().map_err(|error| error.to_string())?;
-    anchor.size = pet_window_size(&window).map_err(|error| error.to_string())?;
-    let actual_factor = window.scale_factor().map_err(|error| error.to_string())?;
-    *app.state::<AppState>().scale_anchor.lock().unwrap() =
-        (actual_factor == factor).then_some(anchor);
-    Ok(())
+    window
+        .emit("pet:windows-canvas", view)
+        .map_err(|error| error.to_string())
 }
 
 fn position_pet_at_startup(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let Ok(size) = pet_window_size(&window) else {
+    #[cfg(target_os = "windows")]
+    {
+        let Ok(factor) = window.scale_factor() else {
+            return;
+        };
+        let state = app.state::<AppState>();
+        let Some(canvas) = *state.canvas.lock().unwrap() else {
+            return;
+        };
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| window.primary_monitor().ok().flatten());
+        let Some(monitor) = monitor else {
+            return;
+        };
+        let area = monitor_rect(&monitor, factor, *monitor.work_area());
+        if let Err(error) = windows_pet::place_overlay(&window, area) {
+            eprintln!("[window] failed to place pet overlay: {error}");
+            return;
+        }
+        let margin = (PET_MARGIN * monitor.scale_factor()).round() as i32;
+        let size = LogicalSize::new(
+            PET_BASE_WIDTH * canvas.scale,
+            PET_BASE_HEIGHT * canvas.scale,
+        )
+        .to_physical::<f64>(factor);
+        let x = area.position.x as f64 + area.size.width as f64 - size.width - margin as f64;
+        let y = area.position.y as f64 + area.size.height as f64 - size.height;
+        let Ok(origin) = window.outer_position() else {
+            return;
+        };
+        let offset = LogicalPosition::new(
+            (x - origin.x as f64) / factor,
+            (y - origin.y as f64) / factor,
+        );
+        *state.canvas.lock().unwrap() = Some(CanvasGeometry {
+            scale: canvas.scale,
+            offset,
+        });
+        let frame = windows_pet::PetFrame {
+            position: PhysicalPosition::new(x, y),
+            size,
+        };
+        if let Err(error) = windows_pet::apply_canvas(&window, frame) {
+            eprintln!("[window] failed to apply pet region: {error}");
+        }
+        if let Err(error) = emit_windows_canvas(app, &window, canvas.scale, offset) {
+            eprintln!("[window] failed to sync pet canvas: {error}");
+        }
         return;
-    };
-    let monitor = window
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| window.primary_monitor().ok().flatten());
-    let Some(monitor) = monitor else {
-        return;
-    };
-    let factor = monitor.scale_factor();
-    let margin = (PET_MARGIN * factor).round() as i32;
-    let area = monitor.work_area();
-    let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
-    let y = area.position.y + area.size.height as i32 - size.height as i32;
-    let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let Ok(size) = pet_window_size(&window) else {
+            return;
+        };
+        let monitor = window
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| window.primary_monitor().ok().flatten());
+        let Some(monitor) = monitor else {
+            return;
+        };
+        let factor = monitor.scale_factor();
+        let margin = (PET_MARGIN * factor).round() as i32;
+        let area = monitor.work_area();
+        let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
+        let y = area.position.y + area.size.height as i32 - size.height as i32;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
 }
 
 #[tauri::command]
@@ -868,6 +1002,51 @@ fn set_drag_disabled(app: AppHandle, disabled: bool) -> Result<settings::Setting
     Ok(view)
 }
 
+#[tauri::command]
+fn set_taskbar_icon(app: AppHandle, enabled: bool) -> Result<settings::SettingsView, String> {
+    let state = app.state::<SettingsState>();
+    let mut guard = state.0.lock().unwrap();
+    guard.taskbar_icon = enabled;
+    settings::save(&app, &guard)?;
+    let view = settings::view(&guard);
+    drop(guard);
+
+    #[cfg(target_os = "windows")]
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(error) = window.set_skip_taskbar(!enabled) {
+            eprintln!("[window] failed to set taskbar icon: {error}");
+        }
+    }
+    let _ = app.emit("settings:changed", view.clone());
+    Ok(view)
+}
+
+/// The pet window must never take foreground: on Windows `show()` activates
+/// (SW_SHOW), so unhide goes through a non-activating show instead. Hiding is
+/// native too: tao's `hide()` trusts a VISIBLE flag that the overlay never
+/// updates, so it would silently do nothing.
+fn show_pet_window(window: &WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_pet::show_overlay(window)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        window.show().map_err(|error| error.to_string())
+    }
+}
+
+fn hide_pet_window(window: &WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_pet::hide_overlay(window)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        window.hide().map_err(|error| error.to_string())
+    }
+}
+
 fn set_pet_hidden_state(app: &AppHandle, hidden: bool) -> Result<settings::SettingsView, String> {
     let view = {
         let state = app.state::<SettingsState>();
@@ -878,7 +1057,11 @@ fn set_pet_hidden_state(app: &AppHandle, hidden: bool) -> Result<settings::Setti
     };
 
     if let Some(window) = app.get_webview_window("main") {
-        let result = if hidden { window.hide() } else { window.show() };
+        let result = if hidden {
+            hide_pet_window(&window)
+        } else {
+            show_pet_window(&window)
+        };
         if let Err(error) = result {
             eprintln!("[window] failed to set pet visibility: {error}");
         }
@@ -1093,6 +1276,50 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+// WebView2 multiplies the monitor DPI by the Windows text-scale accessibility
+// setting into its device scale factor, so text scaling (125%+) shrinks the CSS
+// viewport relative to the native window and clips the pet. RasterizationScale
+// cannot correct this; the scale factor must be pinned via Chromium's switch,
+// which must reach the WebView2 environment before any webview is created.
+#[cfg(target_os = "windows")]
+fn ensure_webview_scale_factor_arg() {
+    use windows_sys::Win32::System::Environment::{
+        GetEnvironmentVariableW, SetEnvironmentVariableW,
+    };
+    use windows_sys::Win32::UI::HiDpi::{
+        GetDpiForSystem, SetProcessDpiAwarenessContext,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    const VAR: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    let wide_var: Vec<u16> = VAR.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buffer = vec![0u16; 8192];
+    let len = unsafe { GetEnvironmentVariableW(wide_var.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+    let mut args = if len > 0 && (len as usize) < buffer.len() {
+        String::from_utf16_lossy(&buffer[..len as usize])
+    } else {
+        String::new()
+    };
+    if args.contains("force-device-scale-factor") {
+        return;
+    }
+    // Match the awareness tao would set for the window anyway, so the system DPI
+    // reads the real monitor scale instead of the 96-DPI virtualized value.
+    unsafe {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let dpi = unsafe { GetDpiForSystem() };
+    let factor = if dpi > 0 { dpi as f64 / 96.0 } else { 1.0 };
+    if !args.is_empty() {
+        args.push(' ');
+    }
+    args.push_str(&format!("--force-device-scale-factor={factor}"));
+    let wide_args: Vec<u16> = args.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        SetEnvironmentVariableW(wide_var.as_ptr(), wide_args.as_ptr());
+    }
+    eprintln!("[webview] pinned device scale factor {factor} for WebView2");
+}
+
 fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let language = resolved_language(app);
     let window =
@@ -1102,9 +1329,16 @@ fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .resizable(false)
             .decorations(false)
             .transparent(true)
+            // Without this Windows keeps the DWM shadow insets: the client is
+            // shrunk by the native frame ring and DWM paints it as a white
+            // border. The pet window already runs shadowless for the same reason.
+            .shadow(false)
+            .skip_taskbar(true)
             .visible(false)
             .center()
             .build()?;
+    #[cfg(target_os = "windows")]
+    windows_pet::install(&window, false)?;
     let handle = window.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
@@ -1137,6 +1371,11 @@ fn open_settings_window(app: &AppHandle, page: Option<&str>) {
 
 #[tauri::command]
 async fn focus_pet(app: AppHandle) -> Result<(), String> {
+    // The Windows overlay is born non-activating (WS_EX_NOACTIVATE); focusing it
+    // would yank the foreground away from whatever the user is really using.
+    if cfg!(target_os = "windows") {
+        return Ok(());
+    }
     if app
         .state::<AppState>()
         .click_through
@@ -1173,6 +1412,8 @@ async fn toggle_settings_window(app: AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    ensure_webview_scale_factor_arg();
     tauri::Builder::default()
         .manage(AppState::default())
         .manage(LatencySamples::default())
@@ -1196,6 +1437,7 @@ pub fn run() {
             let settings = settings::load(app.handle());
             let initial_scale = settings.scale;
             let initial_hidden = settings.hidden;
+            let initial_taskbar_icon = settings.taskbar_icon;
             app.manage(SettingsState(Mutex::new(settings)));
 
             let language = resolved_language(app.handle());
@@ -1242,13 +1484,13 @@ pub fn run() {
             position_pet_at_startup(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "windows")]
-                windows_pet::install(&window)?;
+                if initial_taskbar_icon {
+                    let _ = window.set_skip_taskbar(false);
+                }
+                #[cfg(target_os = "windows")]
+                windows_pet::install(&window, true)?;
                 let handle = window.clone();
                 window.on_window_event(move |event| {
-                    #[cfg(target_os = "windows")]
-                    if windows_pet::is_active() {
-                        return;
-                    }
                     #[cfg(target_os = "windows")]
                     if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
                         let scale = handle
@@ -1286,7 +1528,7 @@ pub fn run() {
             // on screen during startup; showing it also refreshes the tray labels.
             if !initial_hidden {
                 if let Some(window) = app.get_webview_window("main") {
-                    if let Err(error) = window.show() {
+                    if let Err(error) = show_pet_window(&window) {
                         eprintln!("[window] failed to show pet: {error}");
                     }
                 }
@@ -1309,15 +1551,17 @@ pub fn run() {
             set_skin,
             set_accessory,
             set_drag_disabled,
+            set_taskbar_icon,
             set_pet_hidden,
             preview_opacity,
             set_opacity,
             preview_scale,
             set_scale,
-            uses_native_pet_drag,
             start_pet_drag,
             drag_pet,
             end_pet_drag,
+            begin_overlay_pet_drag,
+            end_overlay_pet_drag,
             focus_pet,
             toggle_settings_window,
             reveal_log_file,

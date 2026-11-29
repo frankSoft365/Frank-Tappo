@@ -10,6 +10,11 @@ const isTauri = "__TAURI_INTERNALS__" in window;
 if (import.meta.env.DEV) {
   document.documentElement.classList.add("dev-build");
 }
+// Windows paints the pet inside a fixed full-work-area overlay window; hide the
+// oversized host canvas until the overlay geometry arrives so nothing flashes.
+if (isTauri && /Windows/i.test(navigator.userAgent)) {
+  document.documentElement.classList.add("is-windows");
+}
 // Dev override, e.g. /?skin=moning — wins over the saved setting for this page load.
 const skinOverride = new URLSearchParams(location.search).get("skin");
 // Dev override, e.g. /?accessory=dragon — accessories are off by default.
@@ -23,6 +28,9 @@ const settingsToggle = document.querySelector<HTMLButtonElement>("#settings-togg
 let permissionTimer: number | undefined;
 let settingsPreview: Window | null = null;
 let focusRequest: Promise<void> | undefined;
+
+// Canonical pet canvas state under the Windows overlay: work-area-relative CSS px.
+const canvasView = { scale: 1, offset: { x: 0, y: 0 } };
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
 const impact = document.querySelector<SVGSVGElement>("#tap-impact")!;
@@ -278,6 +286,8 @@ async function initCanvasScale() {
     revision = canvas.revision;
     const root = document.documentElement;
     root.classList.add("windows-canvas");
+    canvasView.scale = canvas.scale;
+    canvasView.offset = { x: canvas.offset.x, y: canvas.offset.y };
     root.style.setProperty("--canvas-scale", String(canvas.scale));
     root.style.setProperty("--canvas-x", `${canvas.offset.x}px`);
     root.style.setProperty("--canvas-y", `${canvas.offset.y}px`);
@@ -311,11 +321,6 @@ if (isTauri) {
   const DRAG_THRESHOLD = 3;
   let drag: Drag | undefined;
   let dragQueue = Promise.resolve();
-  let nativeDrag: boolean | undefined;
-  let nativeDragPending = false;
-  void invoke<boolean>("uses_native_pet_drag")
-    .then((value) => { nativeDrag = value; })
-    .catch((error) => console.warn("failed to initialize pet dragging", error));
 
   function queueDrag(
     command: "start_pet_drag" | "drag_pet" | "end_pet_drag",
@@ -342,24 +347,66 @@ if (isTauri) {
     });
   }
 
+  // Under the Windows overlay the pet never leaves this window: drags move the
+  // CSS canvas offset locally, the clip region is lifted for the duration, and
+  // the end command re-clamps and tightens everything in one round trip.
+  type OverlayDrag = {
+    pointer: number;
+    anchor: Point;
+    base: Point;
+    started: boolean;
+    offset: Point;
+  };
+  let overlayDrag: OverlayDrag | undefined;
+
+  function clampOverlayOffset(offset: Point): Point {
+    // Mirrors the Rust end-drag clamp; both work in work-area coordinates.
+    const footprint = 392 * canvasView.scale;
+    const margin = 24;
+    return {
+      x: Math.min(Math.max(offset.x, margin), Math.max(margin, window.innerWidth - footprint - margin)),
+      y: Math.min(Math.max(offset.y, margin), Math.max(margin, window.innerHeight - footprint)),
+    };
+  }
+
+  function setCanvasOffset(offset: Point) {
+    const root = document.documentElement;
+    root.style.setProperty("--canvas-x", `${offset.x}px`);
+    root.style.setProperty("--canvas-y", `${offset.y}px`);
+  }
+
+  function finishOverlayDrag() {
+    if (!overlayDrag) return;
+    const pointer = overlayDrag.pointer;
+    const started = overlayDrag.started;
+    const offset = overlayDrag.offset;
+    overlayDrag = undefined;
+    if (pet.hasPointerCapture(pointer)) pet.releasePointerCapture(pointer);
+    void invoke("end_overlay_pet_drag", { offset: started ? offset : null })
+      .catch((error) => console.warn("failed to finish pet drag", error));
+  }
+
   pet.addEventListener("pointerdown", (event) => {
     if (
       event.button !== 0 ||
       dragDisabled ||
       drag ||
-      nativeDrag === undefined ||
-      nativeDragPending ||
+      overlayDrag ||
       !badge.hidden ||
       !(event.target instanceof HTMLElement) ||
       !event.target.hasAttribute("data-pet-drag-region")
     ) return;
     event.preventDefault();
-    const offset = { x: event.clientX, y: event.clientY };
-    if (nativeDrag) {
-      nativeDragPending = true;
-      void invoke("start_pet_drag", { offset })
-        .catch((error) => console.warn("failed to drag pet", error))
-        .finally(() => { nativeDragPending = false; });
+    if (document.documentElement.classList.contains("windows-canvas")) {
+      const base = { x: canvasView.offset.x, y: canvasView.offset.y };
+      overlayDrag = {
+        pointer: event.pointerId,
+        anchor: { x: event.screenX, y: event.screenY },
+        base,
+        started: false,
+        offset: base,
+      };
+      pet.setPointerCapture(event.pointerId);
       return;
     }
     pet.setPointerCapture(event.pointerId);
@@ -372,6 +419,28 @@ if (isTauri) {
   });
 
   pet.addEventListener("pointermove", (event) => {
+    if (overlayDrag) {
+      if (event.pointerId !== overlayDrag.pointer) return;
+      if ((event.buttons & 1) === 0) {
+        finishOverlayDrag();
+        return;
+      }
+      if (!overlayDrag.started) {
+        const travel =
+          Math.abs(event.screenX - overlayDrag.anchor.x) +
+          Math.abs(event.screenY - overlayDrag.anchor.y);
+        if (travel < DRAG_THRESHOLD) return;
+        overlayDrag.started = true;
+        void invoke("begin_overlay_pet_drag")
+          .catch((error) => console.warn("failed to start pet drag", error));
+      }
+      overlayDrag.offset = clampOverlayOffset({
+        x: overlayDrag.base.x + (event.screenX - overlayDrag.anchor.x),
+        y: overlayDrag.base.y + (event.screenY - overlayDrag.anchor.y),
+      });
+      setCanvasOffset(overlayDrag.offset);
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointer) return;
     if ((event.buttons & 1) === 0) {
       finishDrag(null);
@@ -399,6 +468,10 @@ if (isTauri) {
   }
 
   function endDrag(event: PointerEvent) {
+    if (overlayDrag && event.pointerId === overlayDrag.pointer) {
+      finishOverlayDrag();
+      return;
+    }
     if (event.pointerId === drag?.pointer) {
       finishDrag(event.type === "pointerup" ? { x: event.screenX, y: event.screenY } : null);
     }
@@ -407,9 +480,14 @@ if (isTauri) {
   pet.addEventListener("pointerup", endDrag);
   pet.addEventListener("pointercancel", endDrag);
   pet.addEventListener("lostpointercapture", endDrag);
-  window.addEventListener("blur", () => finishDrag(null));
+  window.addEventListener("blur", () => {
+    finishDrag(null);
+    finishOverlayDrag();
+  });
 
-  document.documentElement.addEventListener("pointerenter", () => {
+  // Overlay windows span the whole work area, so focus follows the pet canvas
+  // itself rather than the page: hovering other apps must not steal their focus.
+  pet.addEventListener("pointerenter", () => {
     if (!badge.hidden || focusRequest) return;
     focusRequest = invoke<void>("focus_pet")
       .catch((error) => {
@@ -422,7 +500,10 @@ if (isTauri) {
 
   listen<boolean>("ui:click-through", (event) => {
     badge.hidden = !event.payload;
-    if (event.payload) finishDrag(null);
+    if (event.payload) {
+      finishDrag(null);
+      finishOverlayDrag();
+    }
   });
 
   bannerBtn.addEventListener("click", () => {

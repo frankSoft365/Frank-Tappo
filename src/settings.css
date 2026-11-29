@@ -190,6 +190,24 @@ body {
   padding-right: 20px;
 }
 
+/* WebView2 (Chromium) paints its default Windows scrollbar with arrow buttons
+   and an opaque white track, which clashes with the transparent rounded panel.
+   Windows only: macOS keeps its native auto-hiding overlay scrollbars.
+   Custom ::-webkit-scrollbar replaces the whole widget (no arrow buttons);
+   the standard scrollbar-width/color properties would keep the buttons. */
+.is-windows .pages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.is-windows .pages::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #dcc3a2;
+}
+
+.is-windows .pages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .page[hidden] {
   display: none;
 }
@@ -256,6 +274,11 @@ h2 {
 
 .option-switch {
   justify-content: space-between;
+}
+
+/* Options that only exist on Windows (e.g. the OBS taskbar-icon toggle). */
+html:not(.is-windows) .windows-only {
+  display: none;
 }
 
 .option-switch .option-text {

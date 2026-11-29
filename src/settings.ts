@@ -14,6 +14,9 @@ const isTauri = "__TAURI_INTERNALS__" in window;
 if (import.meta.env.DEV) {
   document.documentElement.classList.add("dev-build");
 }
+if (/Windows/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("is-windows");
+}
 const DEFAULT_SCALE = 0.4;
 const FALLBACK_VERSION = "0.2.2";
 // GitHub's unauthenticated API is rate-limited per IP; the raw manifest is CDN-served.
@@ -47,6 +50,7 @@ type SettingsView = {
   drag_disabled: boolean;
   hidden: boolean;
   opacity: number;
+  taskbar_icon: boolean;
 };
 
 type PageId = "general" | "characters";
@@ -58,6 +62,7 @@ const scaleInput = document.querySelector<HTMLInputElement>("#scale")!;
 const scaleValue = document.querySelector<HTMLElement>("#scale-value")!;
 const dragDisabledInput = document.querySelector<HTMLInputElement>("#drag-disabled")!;
 const hidePetInput = document.querySelector<HTMLInputElement>("#hide-pet")!;
+const taskbarIconInput = document.querySelector<HTMLInputElement>("#taskbar-icon")!;
 const opacityInput = document.querySelector<HTMLInputElement>("#opacity")!;
 const opacityValue = document.querySelector<HTMLElement>("#opacity-value")!;
 const currentVersion = document.querySelector<HTMLElement>("#current-version")!;
@@ -105,6 +110,7 @@ let current: SettingsView = {
   drag_disabled: false,
   hidden: false,
   opacity: 1,
+  taskbar_icon: false,
 };
 let previewFrame: number | undefined;
 let pendingScale: { scale: number; save: boolean } | undefined;
@@ -453,6 +459,7 @@ function render(view: SettingsView) {
 
   dragDisabledInput.checked = view.drag_disabled;
   hidePetInput.checked = view.hidden;
+  taskbarIconInput.checked = view.taskbar_icon;
   const opacityPercent = Math.round(view.opacity * 100);
   opacityInput.value = String(opacityPercent);
   opacityValue.textContent = `${opacityPercent}%`;
@@ -485,6 +492,19 @@ async function changePetHidden(hidden: boolean) {
     render(await invoke<SettingsView>("set_pet_hidden", { hidden }));
   } catch (error) {
     console.warn("failed to update pet visibility", error);
+    render(current);
+  }
+}
+
+async function changeTaskbarIcon(enabled: boolean) {
+  if (!isTauri) {
+    render({ ...current, taskbar_icon: enabled });
+    return;
+  }
+  try {
+    render(await invoke<SettingsView>("set_taskbar_icon", { enabled }));
+  } catch (error) {
+    console.warn("failed to update taskbar icon", error);
     render(current);
   }
 }
@@ -639,6 +659,9 @@ dragDisabledInput.addEventListener("change", () =>
   void changeDragDisabled(dragDisabledInput.checked),
 );
 hidePetInput.addEventListener("change", () => void changePetHidden(hidePetInput.checked));
+taskbarIconInput.addEventListener("change", () =>
+  void changeTaskbarIcon(taskbarIconInput.checked),
+);
 opacityInput.addEventListener("input", previewOpacity);
 opacityInput.addEventListener("change", () => void saveOpacity());
 

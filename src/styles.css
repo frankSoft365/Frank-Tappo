@@ -61,6 +61,12 @@ html.drag-disabled body:active {
   will-change: transform;
 }
 
+/* The overlay window spans the whole work area; keep the stage invisible until
+   the canvas geometry arrives so the unscaled 100vh stage never flashes. */
+html.is-windows:not(.windows-canvas) #pet {
+  visibility: hidden;
+}
+
 #stage {
   position: relative;
   z-index: 2;
