@@ -418,12 +418,18 @@ if (isTauri) {
     };
   });
 
-  pet.addEventListener("pointermove", (event) => {
+  // Moves and releases are window-level: the overlay click-activation dance
+  // (settings window in front) can drop the pointer capture mid-drag, and the
+  // drag must keep following the cursor even after it leaves the sprite box.
+  window.addEventListener("pointermove", (event) => {
     if (overlayDrag) {
       if (event.pointerId !== overlayDrag.pointer) return;
       if ((event.buttons & 1) === 0) {
         finishOverlayDrag();
         return;
+      }
+      if (!pet.hasPointerCapture(overlayDrag.pointer)) {
+        pet.setPointerCapture(event.pointerId);
       }
       if (!overlayDrag.started) {
         const travel =
@@ -477,12 +483,27 @@ if (isTauri) {
     }
   }
 
-  pet.addEventListener("pointerup", endDrag);
-  pet.addEventListener("pointercancel", endDrag);
-  pet.addEventListener("lostpointercapture", endDrag);
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+  // Overlay drags survive activation-induced capture drops: they end on the
+  // button release (window pointerup / a buttons==0 move), never on a spurious
+  // lostpointercapture, which the activation bounce can fire mid-drag.
+  pet.addEventListener("lostpointercapture", (event) => {
+    if (overlayDrag) return;
+    endDrag(event);
+  });
+  // The native drag path must end when the window deactivates. The Windows
+  // overlay knows nothing about the window's activation either way: clicking
+  // the pet while our settings window holds the foreground click-activates
+  // the overlay for a moment, and the foreground bounce back deactivates it
+  // again mid-drag. Pointer capture plus pointercancel/lostpointercapture
+  // already end overlay drags on real interruptions, so an activation blur
+  // must not cancel one.
   window.addEventListener("blur", () => {
     finishDrag(null);
-    finishOverlayDrag();
+    if (!document.documentElement.classList.contains("windows-canvas")) {
+      finishOverlayDrag();
+    }
   });
 
   // Overlay windows span the whole work area, so focus follows the pet canvas

@@ -30,18 +30,19 @@ mod native {
             CombineRgn, CreateRectRgn, DeleteObject, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME,
             RDW_INVALIDATE, RDW_UPDATENOW, RGN_OR, RedrawWindow, SetWindowRgn,
         },
+        System::Threading::GetCurrentThreadId,
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
                 EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
-                GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsWindow,
-                IsWindowVisible, MA_NOACTIVATE, PostMessageW, SC_MINIMIZE, SW_HIDE,
-                SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, STYLESTRUCT,
-                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-                SWP_SHOWWINDOW, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_APP, WM_MOUSEACTIVATE,
-                WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT, WM_SHOWWINDOW, WM_STYLECHANGING,
-                WM_SYSCOMMAND, WS_CAPTION, WS_EX_NOACTIVATE,
+                GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+                GetWindowThreadProcessId, IsWindow, IsWindowVisible, MA_ACTIVATE, MA_NOACTIVATE,
+                PostMessageW, SC_MINIMIZE, SW_HIDE, SetForegroundWindow, SetWindowLongPtrW,
+                SetWindowPos, ShowWindow, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINEVENT_OUTOFCONTEXT,
+                WM_ACTIVATE, WM_APP, WM_MOUSEACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT,
+                WM_SHOWWINDOW, WM_STYLECHANGING, WM_SYSCOMMAND, WS_CAPTION, WS_EX_NOACTIVATE,
             },
         },
     };
@@ -162,9 +163,19 @@ mod native {
             && unsafe { IsWindowVisible(hwnd) } != 0
             && !unsafe { is_shell_surface(hwnd) }
         {
-            let previous = LAST_FOREGROUND.swap(hwnd as isize, Ordering::Relaxed);
-            eprintln!("[focus] event fg={hwnd:p} prev={previous:#x}");
+            LAST_FOREGROUND.store(hwnd as isize, Ordering::Relaxed);
         }
+    }
+
+    /// True when the current foreground window lives on this very thread, i.e.
+    /// our own settings window. Windows cannot satisfy a same-queue activation
+    /// request for a non-activatable overlay and would swallow the press.
+    fn foreground_shares_our_thread() -> bool {
+        let fg = unsafe { GetForegroundWindow() };
+        !fg.is_null()
+            && fg as isize != PET_HWND.load(Ordering::Relaxed)
+            && unsafe { GetWindowThreadProcessId(fg, std::ptr::null_mut()) }
+                == unsafe { GetCurrentThreadId() }
     }
 
     /// The taskbar and desktop are never sensible bounce targets: a taskbar
@@ -182,7 +193,7 @@ mod native {
         )
     }
 
-    fn bounce_foreground(hwnd: HWND, allow_retry: bool) {
+    fn bounce_foreground(hwnd: HWND) {
         let previous = LAST_FOREGROUND.load(Ordering::Relaxed);
         let target = previous as HWND;
         if previous == 0
@@ -191,16 +202,13 @@ mod native {
             || unsafe { IsWindowVisible(target) } == 0
             || unsafe { is_shell_surface(target) }
         {
-            eprintln!("[focus] activate prev={previous:#x} no-valid-target");
+            crate::log_line(&format!(
+                "[focus] activate prev={previous:#x} no-valid-target"
+            ));
             return;
         }
         let bounced = unsafe { SetForegroundWindow(target) } != 0;
-        eprintln!("[focus] activate prev={previous:#x} bounced={bounced}");
-        if !bounced && allow_retry {
-            // Activation may still be in flight while WM_ACTIVATE is handled;
-            // retry once it settles.
-            unsafe { PostMessageW(hwnd, RESTORE_FOCUS, 0, 0) };
-        }
+        crate::log_line(&format!("[focus] activate prev={previous:#x} bounced={bounced}"));
     }
 
     /// Chromium's native window occlusion tracker (NativeWindowOcclusionTrackerWin)
@@ -379,17 +387,30 @@ mod native {
             return 0;
         }
         // Clicks on the pet can still drag it, but never activate the overlay.
+        // Exception: when the foreground window shares our thread (the settings
+        // window is open), Windows cannot complete the no-activate path and
+        // drops the press before the webview sees it; letting the overlay
+        // activate for that one case keeps the pointerdown alive, and the
+        // deferred WM_ACTIVATE bounce below hands the foreground straight back.
         if message == WM_MOUSEACTIVATE && data == PET_SUBCLASS_DATA {
-            return MA_NOACTIVATE as LRESULT;
+            return if foreground_shares_our_thread() {
+                MA_ACTIVATE as LRESULT
+            } else {
+                MA_NOACTIVATE as LRESULT
+            };
         }
         // A taskbar click activates through the shell's SetForegroundWindow,
         // which ignores WS_EX_NOACTIVATE; bounce the foreground straight back
-        // so the pet never stays focused instead of the user's app.
+        // so the pet never stays focused instead of the user's app. Same-thread
+        // clicks activate the overlay too (see above) and are bounced the same
+        // way. The bounce is posted, never synchronous: SetForegroundWindow
+        // inside WM_ACTIVATE cancels the mouse press that asked for the
+        // activation.
         if message == WM_ACTIVATE && data == PET_SUBCLASS_DATA && (wparam & 0xFFFF) != 0 {
-            bounce_foreground(hwnd, true);
+            unsafe { PostMessageW(hwnd, RESTORE_FOCUS, 0, 0) };
         }
         if message == RESTORE_FOCUS && data == PET_SUBCLASS_DATA {
-            bounce_foreground(hwnd, false);
+            bounce_foreground(hwnd);
             return 0;
         }
         if message == WM_STYLECHANGING && lparam != 0 {
