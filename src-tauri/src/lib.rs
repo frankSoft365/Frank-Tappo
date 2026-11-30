@@ -1145,8 +1145,11 @@ fn set_pet_hidden_state(app: &AppHandle, hidden: bool) -> Result<settings::Setti
         if !hidden {
             // A region-hidden overlay never lost WS_VISIBLE, so nothing tells the
             // page to draw: re-commit the canvas to push the sprite clip and the
-            // geometry event that repaints it.
-            if let Some(canvas) = *window.state::<AppState>().canvas.lock().unwrap() {
+            // geometry event that repaints it. The geometry is copied out first:
+            // commit_overlay_canvas locks the same mutex, and a guard held across
+            // the call would deadlock the main thread on every unhide.
+            let canvas = *window.state::<AppState>().canvas.lock().unwrap();
+            if let Some(canvas) = canvas {
                 if let Err(error) =
                     commit_overlay_canvas(&window, canvas.scale, canvas.offset)
                 {
