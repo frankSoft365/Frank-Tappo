@@ -1,6 +1,6 @@
 [package]
 name = "frank-tappo"
-version = "0.2.3"
+version = "0.2.4"
 description = "Frank Tappo - a desktop pet that taps along with your typing"
 authors = ["Frank"]
 edition = "2024"
@@ -29,10 +29,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGDirectDisplay"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Environment", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-rdev = "0.5"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Environment", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # 皮肤/配件包校验器（tests/skin_manifest.rs、tests/accessory_manifest.rs）用。两者都已是

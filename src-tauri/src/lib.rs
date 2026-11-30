@@ -1,6 +1,8 @@
 mod input;
 mod permissions;
 mod settings;
+#[cfg(target_os = "windows")]
+mod elevation;
 #[cfg(any(target_os = "windows", test))]
 mod windows_pet;
 
@@ -1021,6 +1023,37 @@ fn set_taskbar_icon(app: AppHandle, enabled: bool) -> Result<settings::SettingsV
     Ok(view)
 }
 
+/// Persists the setting only after the scheduled task matches the requested
+/// state, so a cancelled UAC prompt leaves both sides untouched.
+#[tauri::command]
+async fn set_game_count(app: AppHandle, enabled: bool) -> Result<settings::SettingsView, String> {
+    #[cfg(target_os = "windows")]
+    tauri::async_runtime::spawn_blocking(move || {
+        if enabled {
+            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+            elevation::create_task(&executable)
+        } else if elevation::task_exists() {
+            elevation::delete_task()
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    #[cfg(not(target_os = "windows"))]
+    let _ = enabled;
+
+    let state = app.state::<SettingsState>();
+    let mut guard = state.0.lock().unwrap();
+    guard.game_count = enabled;
+    settings::save(&app, &guard)?;
+    let view = settings::view(&guard);
+    drop(guard);
+
+    let _ = app.emit("settings:changed", view.clone());
+    Ok(view)
+}
+
 /// The pet window must never take foreground: on Windows `show()` activates
 /// (SW_SHOW), so unhide goes through a non-activating show instead. Hiding is
 /// native too: tao's `hide()` trusts a VISIBLE flag that the overlay never
@@ -1522,11 +1555,40 @@ pub fn run() {
                 permissions::request_listen_access();
             }
 
-            input::init_counter(app.handle())?;
             let settings = settings::load(app.handle());
+
+            // Hand this launch over to the scheduled task before anything else
+            // starts: the task relaunches the pet with the highest available
+            // token, which is the only way a limited process can observe input
+            // aimed at elevated games and launchers (UIPI filters it otherwise).
+            #[cfg(target_os = "windows")]
+            if settings.game_count && !elevation::is_elevated() {
+                let executable = std::env::current_exe().unwrap_or_default();
+                if elevation::task_matches(&executable) {
+                    match elevation::run_task() {
+                        Ok(()) => {
+                            log_line("[elevation] relaunching through the scheduled task");
+                            std::process::exit(0);
+                        }
+                        Err(error) => {
+                            log_line(&format!("[elevation] scheduled task launch failed: {error}"))
+                        }
+                    }
+                } else {
+                    log_line(
+                        "[elevation] game counting is enabled but the scheduled task is missing or stale; staying limited",
+                    );
+                }
+            }
+
+            input::init_counter(app.handle())?;
             let initial_scale = settings.scale;
             let initial_hidden = settings.hidden;
             let initial_taskbar_icon = settings.taskbar_icon;
+            #[cfg(target_os = "windows")]
+            let elevated = elevation::is_elevated();
+            #[cfg(not(target_os = "windows"))]
+            let elevated = false;
             #[cfg(target_os = "windows")]
             let pinned_dsf = {
                 let bits = WEBVIEW_DSF.load(Ordering::Relaxed);
@@ -1544,7 +1606,7 @@ pub fn run() {
                 .map(|factor| factor.to_string())
                 .unwrap_or_else(|| String::from("?"));
             log_line(&format!(
-                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} taskbar_icon={} | exe={}",
+                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} taskbar_icon={} game_count={} | elevated={elevated} | exe={}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -1553,6 +1615,7 @@ pub fn run() {
                 settings.scale,
                 settings.hidden,
                 settings.taskbar_icon,
+                settings.game_count,
                 std::env::current_exe()
                     .map(|path| path.display().to_string())
                     .unwrap_or_default(),
@@ -1673,6 +1736,7 @@ pub fn run() {
             set_accessory,
             set_drag_disabled,
             set_taskbar_icon,
+            set_game_count,
             set_pet_hidden,
             preview_opacity,
             set_opacity,

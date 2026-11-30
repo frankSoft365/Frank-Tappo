@@ -51,6 +51,8 @@ type SettingsView = {
   hidden: boolean;
   opacity: number;
   taskbar_icon: boolean;
+  game_count: boolean;
+  game_count_available: boolean;
 };
 
 type PageId = "general" | "characters";
@@ -63,6 +65,10 @@ const scaleValue = document.querySelector<HTMLElement>("#scale-value")!;
 const dragDisabledInput = document.querySelector<HTMLInputElement>("#drag-disabled")!;
 const hidePetInput = document.querySelector<HTMLInputElement>("#hide-pet")!;
 const taskbarIconInput = document.querySelector<HTMLInputElement>("#taskbar-icon")!;
+const gameCountRow = document.querySelector<HTMLElement>("#game-count-row")!;
+const gameCountInput = document.querySelector<HTMLInputElement>("#game-count")!;
+const gameCountStatus = document.querySelector<HTMLElement>("#game-count-status")!;
+const gameCountStatusText = document.querySelector<HTMLElement>("#game-count-status-text")!;
 const opacityInput = document.querySelector<HTMLInputElement>("#opacity")!;
 const opacityValue = document.querySelector<HTMLElement>("#opacity-value")!;
 const currentVersion = document.querySelector<HTMLElement>("#current-version")!;
@@ -111,6 +117,8 @@ let current: SettingsView = {
   hidden: false,
   opacity: 1,
   taskbar_icon: false,
+  game_count: false,
+  game_count_available: false,
 };
 let previewFrame: number | undefined;
 let pendingScale: { scale: number; save: boolean } | undefined;
@@ -460,6 +468,8 @@ function render(view: SettingsView) {
   dragDisabledInput.checked = view.drag_disabled;
   hidePetInput.checked = view.hidden;
   taskbarIconInput.checked = view.taskbar_icon;
+  gameCountRow.hidden = !view.game_count_available;
+  gameCountInput.checked = view.game_count;
   const opacityPercent = Math.round(view.opacity * 100);
   opacityInput.value = String(opacityPercent);
   opacityValue.textContent = `${opacityPercent}%`;
@@ -506,6 +516,29 @@ async function changeTaskbarIcon(enabled: boolean) {
   } catch (error) {
     console.warn("failed to update taskbar icon", error);
     render(current);
+  }
+}
+
+async function changeGameCount(enabled: boolean) {
+  if (!isTauri) {
+    render({ ...current, game_count: enabled });
+    return;
+  }
+  gameCountInput.disabled = true;
+  gameCountStatus.hidden = false;
+  gameCountStatusText.textContent = translate(current.resolved, "settings.gameCountWaiting");
+  try {
+    render(await invoke<SettingsView>("set_game_count", { enabled }));
+    gameCountStatusText.textContent = translate(
+      current.resolved,
+      enabled ? "settings.gameCountEnabled" : "settings.gameCountDisabled",
+    );
+  } catch (error) {
+    console.warn("failed to update game counting", error);
+    render(current);
+    gameCountStatusText.textContent = translate(current.resolved, "settings.gameCountFailed");
+  } finally {
+    gameCountInput.disabled = false;
   }
 }
 
@@ -662,6 +695,7 @@ hidePetInput.addEventListener("change", () => void changePetHidden(hidePetInput.
 taskbarIconInput.addEventListener("change", () =>
   void changeTaskbarIcon(taskbarIconInput.checked),
 );
+gameCountInput.addEventListener("change", () => void changeGameCount(gameCountInput.checked));
 opacityInput.addEventListener("input", previewOpacity);
 opacityInput.addEventListener("change", () => void saveOpacity());
 
@@ -713,7 +747,6 @@ const LICENSES: ReadonlyArray<readonly [string, string]> = [
   ["serde_json", "(MIT OR Apache-2.0)"],
   ["sys-locale", "(MIT OR Apache-2.0)"],
   ["gilrs", "(Apache-2.0 OR MIT)"],
-  ["rdev", "MIT"],
   ["objc2-app-kit", "(Zlib OR Apache-2.0 OR MIT)"],
   ["objc2-core-graphics", "(Zlib OR Apache-2.0 OR MIT)"],
   ["objc2-foundation", "MIT"],

@@ -183,6 +183,26 @@
                 />
               </div>
 
+              <div id="game-count-row" class="option option-switch option-static windows-only" hidden>
+                <span class="option-text">
+                  <span id="game-count-label" data-i18n="settings.gameCount">游戏内计数</span>
+                  <small data-i18n="settings.gameCountNote"
+                    >首次启用需在 UAC 中授权一次；之后每次启动静默以管理员运行（与 Wuwa Tappo
+                    相同）</small
+                  >
+                </span>
+                <input
+                  id="game-count"
+                  type="checkbox"
+                  role="switch"
+                  aria-labelledby="game-count-label"
+                />
+              </div>
+
+              <p id="game-count-status" class="update-status" role="status" aria-live="polite" hidden>
+                <span id="game-count-status-text"></span>
+              </p>
+
               <div class="slider-field">
                 <div class="slider-label">
                   <span data-i18n="settings.opacity">桌宠透明度</span>
