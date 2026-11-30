@@ -206,12 +206,6 @@ pub fn create_task(executable: &Path) -> Result<(), String> {
     result.map_err(|error| format!("failed to register the scheduled task: {error}"))
 }
 
-pub fn delete_task() -> Result<(), String> {
-    let parameters = format!("/delete /tn \"{}\" /f", task_full_name());
-    shell_execute_elevated("schtasks.exe", &parameters)
-        .map_err(|error| format!("failed to delete the scheduled task: {error}"))
-}
-
 /// Asks Task Scheduler to start the registered task; the task launches the
 /// executable with the highest available token, so no UAC prompt appears.
 pub fn run_task() -> Result<(), String> {
@@ -245,10 +239,6 @@ fn query_task_exe() -> Option<String> {
     Some(line.trim_matches('"').to_string())
 }
 
-pub fn task_exists() -> bool {
-    query_task_exe().is_some()
-}
-
 /// True when the task exists and launches this exact executable; a stale
 /// task (app moved or upgraded elsewhere) must not hijack a manual launch.
 pub fn task_matches(executable: &Path) -> bool {
@@ -258,6 +248,42 @@ pub fn task_matches(executable: &Path) -> bool {
     match executable.to_str() {
         Some(current) => task_exe.eq_ignore_ascii_case(current),
         None => false,
+    }
+}
+
+/// Hands a limited launch over to the scheduled task before this process can
+/// build anything: once the window from `tauri.conf.json` exists, WebView2
+/// joins its browser process to the shared EBWebView user-data folder, and a
+/// launcher that exits mid-handshake has been observed leaving the elevated
+/// instance with a live, correctly clipped overlay window that never paints.
+///
+/// The block must stay inlined into this function: it ends in `process::exit`,
+/// and a frame that returns there would be stripped from backtraces.
+#[inline(never)]
+pub fn handoff_before_windows() {
+    if is_elevated() {
+        return;
+    }
+    let executable = std::env::current_exe().unwrap_or_default();
+    if !task_matches(&executable) {
+        match create_task(&executable) {
+            Ok(()) => crate::log_line("[elevation] registered the silent elevation task"),
+            Err(error) => crate::log_line(&format!("[elevation] scheduled task setup failed: {error}")),
+        }
+    }
+    if !task_matches(&executable) {
+        crate::log_line(
+            "[elevation] staying limited: no matching scheduled task, input from elevated windows will be missed",
+        );
+        return;
+    }
+    match run_task() {
+        Ok(()) => {
+            crate::log_line("[elevation] relaunching through the scheduled task");
+            crate::flush_early_log();
+            std::process::exit(0);
+        }
+        Err(error) => crate::log_line(&format!("[elevation] scheduled task launch failed: {error}")),
     }
 }
 

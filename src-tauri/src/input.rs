@@ -169,7 +169,10 @@ pub fn init_counter(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 #[tauri::command]
 pub fn get_input_count(app: AppHandle) -> String {
-    app.state::<Arc<Counter>>().total().to_string()
+    // The page can invoke this before setup finishes registering the counter.
+    app.try_state::<Arc<Counter>>()
+        .map(|counter| counter.total().to_string())
+        .unwrap_or_else(|| String::from("0"))
 }
 
 pub fn shutdown_counter(app: &AppHandle) {

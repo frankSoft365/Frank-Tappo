@@ -39,8 +39,6 @@ pub struct Settings {
     pub opacity: f64,
     #[serde(default)]
     pub taskbar_icon: bool,
-    #[serde(default)]
-    pub game_count: bool,
 }
 
 fn default_language() -> String {
@@ -70,7 +68,6 @@ impl Default for Settings {
             hidden: false,
             opacity: OPACITY_DEFAULT,
             taskbar_icon: false,
-            game_count: false,
         }
     }
 }
@@ -88,8 +85,6 @@ pub struct SettingsView {
     pub hidden: bool,
     pub opacity: f64,
     pub taskbar_icon: bool,
-    pub game_count: bool,
-    pub game_count_available: bool,
 }
 
 pub fn system_language() -> &'static str {
@@ -120,8 +115,6 @@ pub fn view(settings: &Settings) -> SettingsView {
         hidden: settings.hidden,
         opacity: normalize_opacity(settings.opacity),
         taskbar_icon: settings.taskbar_icon,
-        game_count: settings.game_count,
-        game_count_available: cfg!(target_os = "windows"),
     }
 }
 
@@ -167,7 +160,6 @@ mod tests {
         assert!(!view.drag_disabled);
         assert!(!view.hidden);
         assert_eq!(view.opacity, 1.0);
-        assert!(!view.game_count);
     }
 
     #[test]

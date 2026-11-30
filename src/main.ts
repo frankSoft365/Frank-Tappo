@@ -12,7 +12,8 @@ if (import.meta.env.DEV) {
 }
 // Windows paints the pet inside a fixed full-work-area overlay window; hide the
 // oversized host canvas until the overlay geometry arrives so nothing flashes.
-if (isTauri && /Windows/i.test(navigator.userAgent)) {
+const usesOverlayCanvas = isTauri && /Windows/i.test(navigator.userAgent);
+if (usesOverlayCanvas) {
   document.documentElement.classList.add("is-windows");
 }
 // Dev override, e.g. /?skin=moning — wins over the saved setting for this page load.
@@ -273,36 +274,79 @@ async function refreshPermission() {
   }
 }
 
+type WindowsCanvas = { scale: number; offset: { x: number; y: number }; revision: number };
+// Rust owns the clip region and the page owns the painted sprite, so every move
+// has to reach both. `canvasPainted` is what the page actually rendered, which
+// lets the next pointer interaction notice that the two drifted apart and put
+// the sprite back inside its own clip region instead of vanishing.
+const canvasPainted = { x: 0, y: 0 };
+let canvasRevision = 0;
+
+function applyCanvasScale(scale: number | null) {
+  if (scale === null) return;
+  document.documentElement.style.setProperty("--overlay-zoom", String(1 / scale));
+  document.documentElement.classList.toggle("compact-canvas", 392 * scale <= 200);
+}
+
+function applyWindowsCanvas(canvas: WindowsCanvas | null) {
+  if (!canvas || canvas.revision < canvasRevision) return;
+  canvasRevision = canvas.revision;
+  const root = document.documentElement;
+  root.classList.add("windows-canvas");
+  canvasView.scale = canvas.scale;
+  canvasView.offset = { x: canvas.offset.x, y: canvas.offset.y };
+  canvasPainted.x = canvas.offset.x;
+  canvasPainted.y = canvas.offset.y;
+  root.style.setProperty("--canvas-scale", String(canvas.scale));
+  root.style.setProperty("--canvas-x", `${canvas.offset.x}px`);
+  root.style.setProperty("--canvas-y", `${canvas.offset.y}px`);
+  applyCanvasScale(canvas.scale);
+}
+
+async function resyncPetCanvas() {
+  try {
+    applyWindowsCanvas(await invoke<WindowsCanvas | null>("get_windows_pet_canvas"));
+  } catch (error) {
+    console.warn("failed to resync pet canvas", error);
+  }
+}
+
+// Rust clips the overlay window in physical pixels while the sprite is laid out in
+// CSS ones, and WebView2 folds the Windows text-size setting into the ratio between
+// the two, so the page has to hand its own device pixel ratio over before anything
+// is placed.
+let reportedOverlayScale = 0;
+
+async function syncOverlayScale() {
+  if (!usesOverlayCanvas) return;
+  const scale = window.devicePixelRatio;
+  if (!Number.isFinite(scale) || scale <= 0 || scale === reportedOverlayScale) return;
+  reportedOverlayScale = scale;
+  try {
+    await invoke("set_overlay_page_scale", { scale });
+  } catch (error) {
+    reportedOverlayScale = 0;
+    console.warn("failed to report the overlay page scale", error);
+  }
+}
+
 async function initCanvasScale() {
-  function applyCanvasScale(scale: number | null) {
-    if (scale === null) return;
-    document.documentElement.style.setProperty("--overlay-zoom", String(1 / scale));
-    document.documentElement.classList.toggle("compact-canvas", 392 * scale <= 200);
-  }
-  type WindowsCanvas = { scale: number; offset: { x: number; y: number }; revision: number };
-  let revision = 0;
-  function applyWindowsCanvas(canvas: WindowsCanvas | null) {
-    if (!canvas || canvas.revision < revision) return;
-    revision = canvas.revision;
-    const root = document.documentElement;
-    root.classList.add("windows-canvas");
-    canvasView.scale = canvas.scale;
-    canvasView.offset = { x: canvas.offset.x, y: canvas.offset.y };
-    root.style.setProperty("--canvas-scale", String(canvas.scale));
-    root.style.setProperty("--canvas-x", `${canvas.offset.x}px`);
-    root.style.setProperty("--canvas-y", `${canvas.offset.y}px`);
-    applyCanvasScale(canvas.scale);
-  }
   try {
     await Promise.all([
       listen<number>("pet:canvas-scale", (event) => applyCanvasScale(event.payload)),
       listen<WindowsCanvas>("pet:windows-canvas", (event) => applyWindowsCanvas(event.payload)),
     ]);
+    await syncOverlayScale();
     applyCanvasScale(await invoke<number | null>("get_pet_canvas_scale"));
-    applyWindowsCanvas(await invoke<WindowsCanvas | null>("get_windows_pet_canvas"));
+    await resyncPetCanvas();
   } catch (error) {
     console.warn("failed to initialize pet canvas", error);
   }
+  // A text-size or display-scale change rewrites devicePixelRatio and with it every
+  // offset already painted; the reply re-stacks the clip region onto the new grid.
+  window.addEventListener("resize", () => {
+    void syncOverlayScale();
+  });
 }
 
 if (isTauri) {
@@ -373,7 +417,13 @@ if (isTauri) {
     const root = document.documentElement;
     root.style.setProperty("--canvas-x", `${offset.x}px`);
     root.style.setProperty("--canvas-y", `${offset.y}px`);
+    canvasPainted.x = offset.x;
+    canvasPainted.y = offset.y;
   }
+
+  // The end-drag round trip is the moment the two copies are expected to differ,
+  // so the watchdog must not mistake it for drift.
+  let overlaySync: Promise<void> | undefined;
 
   function finishOverlayDrag() {
     if (!overlayDrag) return;
@@ -382,9 +432,50 @@ if (isTauri) {
     const offset = overlayDrag.offset;
     overlayDrag = undefined;
     if (pet.hasPointerCapture(pointer)) pet.releasePointerCapture(pointer);
-    void invoke("end_overlay_pet_drag", { offset: started ? offset : null })
-      .catch((error) => console.warn("failed to finish pet drag", error));
+    overlaySync = invoke<WindowsCanvas | null>("end_overlay_pet_drag", {
+      offset: started ? offset : null,
+    })
+      .then((canvas) => {
+        applyWindowsCanvas(canvas);
+        // Without a returned geometry the command bailed out early, so the clip
+        // region still sits at the previous offset; fetch the canonical one.
+        if (!canvas) return resyncPetCanvas();
+      })
+      .catch((error) => {
+        console.warn("failed to finish pet drag", error);
+        return resyncPetCanvas();
+      })
+      .finally(() => {
+        overlaySync = undefined;
+      });
   }
+
+  function healPetCanvas() {
+    if (overlayDrag || overlaySync || drag || !badge.hidden) return;
+    if (!document.documentElement.classList.contains("windows-canvas")) return;
+    if (
+      Math.abs(canvasPainted.x - canvasView.offset.x) > 0.5 ||
+      Math.abs(canvasPainted.y - canvasView.offset.y) > 0.5
+    ) {
+      void resyncPetCanvas();
+    }
+  }
+
+  // A drag whose release never reached the page (the settings window stealing
+  // the activation, a capture drop) leaves the sprite painted at its last local
+  // offset while the clip region stays where Rust left it, and the region also
+  // gates hit testing: the pet becomes invisible and unclickable at once. The
+  // next press finishes that stale drag so Rust adopts its offset, and any other
+  // mismatch is healed by adopting Rust's canonical geometry instead.
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      if (overlayDrag) finishOverlayDrag();
+      else healPetCanvas();
+    },
+    true,
+  );
+  window.setInterval(healPetCanvas, 2000);
 
   pet.addEventListener("pointerdown", (event) => {
     if (

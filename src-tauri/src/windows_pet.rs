@@ -1,7 +1,25 @@
 use tauri::{PhysicalPosition, PhysicalSize};
 
 #[cfg(target_os = "windows")]
-pub use native::{apply_canvas, begin_drag, hide_overlay, install, place_overlay, show_overlay, PetFrame};
+pub use native::{
+    apply_canvas, begin_drag, hide_overlay, install, is_region_hidden, place_overlay, show_overlay,
+    PetFrame,
+};
+
+/// The clip the overlay must carry right now. While the pet is hidden that is an
+/// empty region whatever the canvas asked for: the window stays visible so its
+/// taskbar button survives, so hiding has to be expressed as a clip. Otherwise the
+/// desired rect stands, and `None` means the whole window (during drags).
+fn effective_region(
+    hidden: bool,
+    desired: Option<(i32, i32, i32, i32)>,
+) -> Option<(i32, i32, i32, i32)> {
+    if hidden {
+        Some((0, 0, 0, 0))
+    } else {
+        desired
+    }
+}
 
 /// Integer window-relative region that fully encloses the fractional pet rect.
 fn region_for(
@@ -21,7 +39,7 @@ fn region_for(
 #[cfg(target_os = "windows")]
 mod native {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
     use tauri::{PhysicalPosition, PhysicalRect, PhysicalSize, WebviewWindow};
     use windows_sys::Win32::{
@@ -47,13 +65,17 @@ mod native {
         },
     };
 
-    use super::region_for;
+    use super::{effective_region, region_for};
 
     const SUBCLASS_ID: usize = 0x46545044;
     const PET_SUBCLASS_DATA: usize = 1;
     const REFRESH_FRAME: u32 = WM_APP + 1;
     const RESTORE_FOCUS: u32 = WM_APP + 2;
     static REGION: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
+    /// Set while "hide pet" clips the overlay away. The window keeps WS_VISIBLE so
+    /// its taskbar button survives, and `REGION` keeps the sprite rect untouched so
+    /// unhide can put it back.
+    static HIDDEN: AtomicBool = AtomicBool::new(false);
     static PET_HWND: AtomicIsize = AtomicIsize::new(0);
     static LAST_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
     static FG_HOOK: AtomicIsize = AtomicIsize::new(0);
@@ -88,19 +110,59 @@ mod native {
         Ok(())
     }
 
-    /// The overlay is shown/hidden natively, so tao's tracked VISIBLE flag is
-    /// stale and its `hide()` skips ShowWindow entirely; hide directly instead.
+    /// Hiding clips the overlay away rather than calling `SW_HIDE`: that clears
+    /// WS_VISIBLE, and the shell drops the taskbar button along with it, so the
+    /// button the user asked for would vanish every time the pet is hidden. An
+    /// empty region paints nothing and hit-tests nothing, and the window stays
+    /// visible so its button stays.
     pub fn hide_overlay(window: &WebviewWindow) -> Result<(), String> {
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
-        unsafe { ShowWindow(hwnd, SW_HIDE) };
-        Ok(())
+        let Some(hwnd) = guarded_region_window(window) else {
+            unsafe { ShowWindow(window.hwnd().map_err(|error| error.to_string())?.0, SW_HIDE) };
+            return Ok(());
+        };
+        // A never-shown overlay has no button to keep, so hide means visible-and-
+        // clipped here: the non-activating show first, then the empty clip.
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+            );
+        }
+        HIDDEN.store(true, Ordering::Relaxed);
+        crate::log_line(&format!(
+            "[region] pet hidden: clip=empty window_stays_visible=true sprite_rect={:?}",
+            *REGION.lock().unwrap()
+        ));
+        sync_region(hwnd, *REGION.lock().unwrap())
     }
 
     /// Show the overlay without activating it. tao's `show()` maps to SW_SHOW,
     /// which activates even a WS_EX_NOACTIVATE window and would yank foreground
     /// away from the user's app at startup and on every unhide.
     pub fn show_overlay(window: &WebviewWindow) -> Result<(), String> {
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+        let Some(hwnd) = guarded_region_window(window) else {
+            if unsafe {
+                SetWindowPos(
+                    window.hwnd().map_err(|error| error.to_string())?.0,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                )
+            } == 0
+            {
+                return Err(std::io::Error::last_os_error().to_string());
+            }
+            return Ok(());
+        };
+        HIDDEN.store(false, Ordering::Relaxed);
         if unsafe {
             SetWindowPos(
                 hwnd,
@@ -114,6 +176,19 @@ mod native {
         } == 0
         {
             return Err(std::io::Error::last_os_error().to_string());
+        }
+        // The overlay never lost WS_VISIBLE, so Windows sends no WM_SHOWWINDOW and
+        // the frame refresh that path used to trigger never runs: re-open the clip
+        // and repaint here, or the pet stays clipped away behind an empty region.
+        crate::log_line("[region] pet shown: restoring the sprite clip");
+        sync_region(hwnd, *REGION.lock().unwrap())?;
+        unsafe {
+            RedrawWindow(
+                hwnd,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
         }
         Ok(())
     }
@@ -211,6 +286,28 @@ mod native {
         crate::log_line(&format!("[focus] activate prev={previous:#x} bounced={bounced}"));
     }
 
+    /// Only the installed pet overlay is region-managed: the settings webview (and
+    /// a webview in a unit test) has no sprite to reveal, so hiding it must stay on
+    /// the plain `SW_HIDE` path instead of leaving a live, click-catching window.
+    fn guarded_region_window(window: &WebviewWindow) -> Option<HWND> {
+        let hwnd = window.hwnd().ok()?.0;
+        let pet = PET_HWND.load(Ordering::Relaxed);
+        (pet != 0 && hwnd as isize == pet && unsafe { IsWindow(hwnd) } != 0).then_some(hwnd)
+    }
+
+    /// Push the clip the overlay should carry: the sprite rect while the pet is
+    /// shown, an empty one while it is hidden.
+    fn sync_region(hwnd: HWND, clip: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+        set_occlusion_safe_region(hwnd, effective_region(HIDDEN.load(Ordering::Relaxed), clip))
+    }
+
+    /// True while "hide pet" clips the overlay away instead of hiding the window, so
+    /// the taskbar button survives. The window is WS_VISIBLE in that state, which
+    /// makes `is_visible()` unusable as the pet's visibility.
+    pub fn is_region_hidden() -> bool {
+        HIDDEN.load(Ordering::Relaxed)
+    }
+
     /// Chromium's native window occlusion tracker (NativeWindowOcclusionTrackerWin)
     /// counts a visible window as an opaque occluder whenever its clip region is a
     /// plain rectangle, per-pixel transparency notwithstanding; a fully covered
@@ -256,14 +353,17 @@ mod native {
     /// window is not moving; the full frame keeps painting so the sprite is
     /// never cut off mid-drag. The region is re-applied on drag end.
     pub fn begin_drag(window: &WebviewWindow) -> Result<(), String> {
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
-        set_occlusion_safe_region(hwnd, None)?;
+        let Some(hwnd) = guarded_region_window(window) else {
+            return Ok(());
+        };
         *REGION.lock().unwrap() = None;
-        Ok(())
+        sync_region(hwnd, None)
     }
 
     pub fn apply_canvas(window: &WebviewWindow, frame: PetFrame) -> Result<(), String> {
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+        let Some(hwnd) = guarded_region_window(window) else {
+            return Ok(());
+        };
         let mut current = RECT::default();
         if unsafe { GetWindowRect(hwnd, &mut current) } == 0 {
             return Err(std::io::Error::last_os_error().to_string());
@@ -272,8 +372,16 @@ mod native {
         let (left, top, right, bottom) = region_for(frame.position, frame.size, origin);
         let mut region = REGION.lock().unwrap();
         if *region != Some((left, top, right, bottom)) {
-            set_occlusion_safe_region(hwnd, Some((left, top, right, bottom)))?;
             *region = Some((left, top, right, bottom));
+            crate::log_line(&format!(
+                "[region] clip=({left},{top})-({right},{bottom}) frame=({},{},{},{}) hidden={}",
+                frame.position.x,
+                frame.position.y,
+                frame.size.width,
+                frame.size.height,
+                HIDDEN.load(Ordering::Relaxed)
+            ));
+            sync_region(hwnd, Some((left, top, right, bottom)))?;
         }
         Ok(())
     }
@@ -294,6 +402,12 @@ mod native {
             unsafe {
                 let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE as isize);
+            }
+            // The subclass is what turns this HWND into the overlay, so the clip it
+            // should carry is asserted here: an overlay that appears while the pet is
+            // hidden starts clipped away rather than live across the whole screen.
+            if let Err(error) = sync_region(hwnd, *REGION.lock().unwrap()) {
+                crate::log_line(&format!("[region] install clip failed: {error}"));
             }
         }
         Ok(())
@@ -343,6 +457,8 @@ mod native {
     ) -> LRESULT {
         if message == WM_NCDESTROY {
             *REGION.lock().unwrap() = None;
+            HIDDEN.store(false, Ordering::Relaxed);
+            PET_HWND.store(0, Ordering::Relaxed);
             let hook = FG_HOOK.swap(0, Ordering::Relaxed);
             if hook != 0 {
                 unsafe { UnhookWinEvent(hook as HWINEVENTHOOK) };
@@ -429,6 +545,31 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_the_pet_empties_the_clip_without_dropping_the_sprite_rect() {
+        let sprite = Some((120, 90, 420, 490));
+        assert_eq!(
+            effective_region(true, sprite),
+            Some((0, 0, 0, 0)),
+            "a hidden pet clips away every pixel instead of hiding the window"
+        );
+        assert_eq!(
+            effective_region(false, sprite),
+            sprite,
+            "unhiding restores the sprite clip the canvas last asked for"
+        );
+        assert_eq!(
+            effective_region(true, None),
+            Some((0, 0, 0, 0)),
+            "a drag lifted while hidden must not reopen the full window"
+        );
+        assert_eq!(
+            effective_region(false, None),
+            None,
+            "a drag lifted while shown keeps the whole window painting"
+        );
+    }
 
     #[test]
     fn region_encloses_fractional_pet_rects_within_one_pixel() {

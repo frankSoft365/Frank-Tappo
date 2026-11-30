@@ -448,54 +448,129 @@ fn begin_overlay_pet_drag(window: WebviewWindow) -> Result<(), String> {
     }
 }
 
-/// Re-clamps the CSS-reported pet offset, tightens the clip region back to the
-/// pet and broadcasts the canonical position to the page.
+/// The overlay's CSS pixel is whatever the page rasterizes at, and WebView2
+/// multiplies the monitor DPI by the Windows "make text bigger" setting into that
+/// scale (140% text on a 150% display is a 2.1 page scale). The controller refuses
+/// both a zoom and a rasterization override for a PerMonitorV2 host, so the page
+/// reports its own devicePixelRatio and every region and clamp converts with it.
+#[cfg(target_os = "windows")]
+fn overlay_factor(window: &WebviewWindow) -> f64 {
+    let bits = PAGE_DPR.load(Ordering::Relaxed);
+    let reported = f64::from_bits(bits);
+    if bits != 0 && reported.is_finite() && reported > 0.0 {
+        reported
+    } else {
+        window.scale_factor().unwrap_or(1.0)
+    }
+}
+
+/// Publishes an offset the page owns: clamps it inside the work area in the page's
+/// own pixel grid, moves the clip region onto it, and broadcasts the canonical
+/// geometry so the page can adopt it without waiting for a lost event.
+#[cfg(target_os = "windows")]
+fn commit_overlay_canvas(
+    window: &WebviewWindow,
+    scale: f64,
+    offset: LogicalPosition<f64>,
+) -> Result<WindowsCanvasView, String> {
+    let factor = overlay_factor(window);
+    let origin = window.outer_position().map_err(|error| error.to_string())?;
+    let center = PhysicalPosition::new(
+        origin.x as f64 + (offset.x + PET_BASE_WIDTH * scale / 2.0) * factor,
+        origin.y as f64 + (offset.y + PET_BASE_HEIGHT * scale / 2.0) * factor,
+    );
+    let (area, _) = pet_work_area(window, factor, center)?;
+    let footprint_x = PET_BASE_WIDTH * scale;
+    let footprint_y = PET_BASE_HEIGHT * scale;
+    let offset = LogicalPosition::new(
+        offset.x.clamp(
+            PET_MARGIN,
+            (area.size.width as f64 / factor - footprint_x - PET_MARGIN).max(PET_MARGIN),
+        ),
+        offset.y.clamp(
+            PET_MARGIN,
+            (area.size.height as f64 / factor - footprint_y).max(PET_MARGIN),
+        ),
+    );
+    *window.state::<AppState>().canvas.lock().unwrap() = Some(CanvasGeometry { scale, offset });
+    let position = PhysicalPosition::new(
+        origin.x as f64 + offset.x * factor,
+        origin.y as f64 + offset.y * factor,
+    );
+    windows_pet::apply_canvas(
+        window,
+        windows_pet::PetFrame {
+            position,
+            size: LogicalSize::new(footprint_x, footprint_y).to_physical::<f64>(factor),
+        },
+    )?;
+    emit_windows_canvas(window.app_handle(), window, scale, offset)
+}
+
+/// Re-clamps the CSS-reported pet offset, tightens the clip region back to the pet
+/// and returns the canonical geometry so the page can adopt it without waiting for
+/// the broadcast (a lost event used to leave the clip region and the painted sprite
+/// on different rows, which hides the pet completely).
 #[tauri::command]
 fn end_overlay_pet_drag(
     window: WebviewWindow,
     offset: Option<LogicalPosition<f64>>,
-) -> Result<(), String> {
+) -> Result<Option<WindowsCanvasView>, String> {
     #[cfg(target_os = "windows")]
     {
-        let factor = window.scale_factor().map_err(|error| error.to_string())?;
-        let origin = window.outer_position().map_err(|error| error.to_string())?;
-        let state = window.state::<AppState>();
-        let Some(mut canvas) = *state.canvas.lock().unwrap() else {
-            return Ok(());
+        let Some(canvas) = *window.state::<AppState>().canvas.lock().unwrap() else {
+            return Ok(None);
         };
-        if let Some(offset) = offset {
-            if !offset.x.is_finite() || !offset.y.is_finite() {
-                return Ok(());
-            }
-            let center = PhysicalPosition::new(
-                origin.x as f64 + (offset.x + PET_BASE_WIDTH * canvas.scale / 2.0) * factor,
-                origin.y as f64 + (offset.y + PET_BASE_HEIGHT * canvas.scale / 2.0) * factor,
-            );
-            let (area, _) = pet_work_area(&window, factor, center)?;
-            let width = area.size.width as f64 / factor;
-            let height = area.size.height as f64 / factor;
-            let footprint = PET_BASE_WIDTH * canvas.scale;
-            canvas.offset = LogicalPosition::new(
-                offset.x.clamp(PET_MARGIN, (width - footprint - PET_MARGIN).max(PET_MARGIN)),
-                offset.y.clamp(PET_MARGIN, (height - footprint).max(PET_MARGIN)),
-            );
-            *state.canvas.lock().unwrap() = Some(canvas);
+        let offset = offset.unwrap_or(canvas.offset);
+        if !offset.x.is_finite() || !offset.y.is_finite() {
+            return Ok(None);
         }
-        let position = PhysicalPosition::new(
-            origin.x as f64 + canvas.offset.x * factor,
-            origin.y as f64 + canvas.offset.y * factor,
-        );
-        let size = LogicalSize::new(
-            PET_BASE_WIDTH * canvas.scale,
-            PET_BASE_HEIGHT * canvas.scale,
-        )
-        .to_physical::<f64>(factor);
-        windows_pet::apply_canvas(&window, windows_pet::PetFrame { position, size })?;
-        emit_windows_canvas(window.app_handle(), &window, canvas.scale, canvas.offset)
+        commit_overlay_canvas(&window, canvas.scale, offset).map(Some)
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (window, offset);
+        Ok(None)
+    }
+}
+
+/// Records the page's real device pixel ratio and re-stacks the clip region onto the
+/// sprite in that grid, so a text-size change or a monitor move cannot leave the pet
+/// painting rows away from the region it is clipped to.
+#[tauri::command]
+fn set_overlay_page_scale(window: WebviewWindow, scale: f64) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err("invalid page scale".into());
+        }
+        let bits = PAGE_DPR.swap(scale.to_bits(), Ordering::Relaxed);
+        let reported = f64::from_bits(bits);
+        let previous = if bits != 0 && reported.is_finite() && reported > 0.0 {
+            reported
+        } else {
+            window.scale_factor().map_err(|error| error.to_string())?
+        };
+        if (previous - scale).abs() < 0.001 {
+            return Ok(());
+        }
+        let Some(canvas) = *window.state::<AppState>().canvas.lock().unwrap() else {
+            return Ok(());
+        };
+        let ratio = previous / scale;
+        log_line(&format!(
+            "[region] page scale {previous:.2} -> {scale:.2}, re-stacking the pet canvas"
+        ));
+        commit_overlay_canvas(
+            &window,
+            canvas.scale,
+            LogicalPosition::new(canvas.offset.x * ratio, canvas.offset.y * ratio),
+        )
+        .map(|_| ())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, scale);
         Ok(())
     }
 }
@@ -668,7 +743,7 @@ fn apply_pet_scale_on_main_thread(app: &AppHandle, scale: f64) -> Result<(), Str
 
     #[cfg(target_os = "windows")]
     {
-        let factor = window.scale_factor().map_err(|error| error.to_string())?;
+        let factor = overlay_factor(&window);
         let state = app.state::<AppState>();
         let canvas = *state.canvas.lock().unwrap();
         let origin = window.outer_position().map_err(|error| error.to_string())?;
@@ -719,7 +794,7 @@ fn apply_pet_scale_on_main_thread(app: &AppHandle, scale: f64) -> Result<(), Str
             },
         )?;
         *state.canvas.lock().unwrap() = Some(CanvasGeometry { scale, offset });
-        return emit_windows_canvas(app, &window, scale, offset);
+        return emit_windows_canvas(app, &window, scale, offset).map(|_| ());
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -829,7 +904,7 @@ fn emit_windows_canvas(
     window: &WebviewWindow,
     scale: f64,
     offset: LogicalPosition<f64>,
-) -> Result<(), String> {
+) -> Result<WindowsCanvasView, String> {
     let state = app.state::<AppState>();
     let view = {
         let mut current = state.windows_canvas.lock().unwrap();
@@ -843,7 +918,8 @@ fn emit_windows_canvas(
     };
     window
         .emit("pet:windows-canvas", view)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(view)
 }
 
 fn position_pet_at_startup(app: &AppHandle) {
@@ -852,9 +928,7 @@ fn position_pet_at_startup(app: &AppHandle) {
     };
     #[cfg(target_os = "windows")]
     {
-        let Ok(factor) = window.scale_factor() else {
-            return;
-        };
+        let factor = overlay_factor(&window);
         let state = app.state::<AppState>();
         let Some(canvas) = *state.canvas.lock().unwrap() else {
             return;
@@ -1023,37 +1097,6 @@ fn set_taskbar_icon(app: AppHandle, enabled: bool) -> Result<settings::SettingsV
     Ok(view)
 }
 
-/// Persists the setting only after the scheduled task matches the requested
-/// state, so a cancelled UAC prompt leaves both sides untouched.
-#[tauri::command]
-async fn set_game_count(app: AppHandle, enabled: bool) -> Result<settings::SettingsView, String> {
-    #[cfg(target_os = "windows")]
-    tauri::async_runtime::spawn_blocking(move || {
-        if enabled {
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-            elevation::create_task(&executable)
-        } else if elevation::task_exists() {
-            elevation::delete_task()
-        } else {
-            Ok(())
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())??;
-    #[cfg(not(target_os = "windows"))]
-    let _ = enabled;
-
-    let state = app.state::<SettingsState>();
-    let mut guard = state.0.lock().unwrap();
-    guard.game_count = enabled;
-    settings::save(&app, &guard)?;
-    let view = settings::view(&guard);
-    drop(guard);
-
-    let _ = app.emit("settings:changed", view.clone());
-    Ok(view)
-}
-
 /// The pet window must never take foreground: on Windows `show()` activates
 /// (SW_SHOW), so unhide goes through a non-activating show instead. Hiding is
 /// native too: tao's `hide()` trusts a VISIBLE flag that the overlay never
@@ -1097,6 +1140,19 @@ fn set_pet_hidden_state(app: &AppHandle, hidden: bool) -> Result<settings::Setti
         };
         if let Err(error) = result {
             log_line(&format!("[window] failed to set pet visibility: {error}"));
+        }
+        #[cfg(target_os = "windows")]
+        if !hidden {
+            // A region-hidden overlay never lost WS_VISIBLE, so nothing tells the
+            // page to draw: re-commit the canvas to push the sprite clip and the
+            // geometry event that repaints it.
+            if let Some(canvas) = *window.state::<AppState>().canvas.lock().unwrap() {
+                if let Err(error) =
+                    commit_overlay_canvas(&window, canvas.scale, canvas.offset)
+                {
+                    log_line(&format!("[window] failed to repaint pet after unhide: {error}"));
+                }
+            }
         }
     }
     refresh_tray(app);
@@ -1190,11 +1246,36 @@ fn settings_window_title(language: &str) -> String {
     .to_string()
 }
 
+/// Whether the pet is on screen. The persisted setting wins, and on Windows so does
+/// the native clip flag: a hidden pet keeps WS_VISIBLE (only its region is emptied)
+/// to hold on to its taskbar button, so the window alone cannot answer this.
+fn pet_visibility(hidden: bool, region_hidden: bool) -> bool {
+    !hidden && !region_hidden
+}
+
+/// Whether the pet is on screen. The persisted setting is the source of truth, not
+/// `is_visible()`: on Windows a hidden pet keeps WS_VISIBLE (only its clip region is
+/// emptied) so its taskbar button survives, and the window would report "visible"
+/// while showing nothing.
+fn pet_is_visible(app: &AppHandle) -> bool {
+    let hidden = app
+        .state::<SettingsState>()
+        .0
+        .lock()
+        .unwrap()
+        .hidden;
+    #[cfg(target_os = "windows")]
+    {
+        pet_visibility(hidden, windows_pet::is_region_hidden())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        pet_visibility(hidden, false)
+    }
+}
+
 fn build_tray_menu(app: &AppHandle, language: &str) -> tauri::Result<Menu<Wry>> {
-    let visible = match app.get_webview_window("main") {
-        Some(window) => window.is_visible()?,
-        None => false,
-    };
+    let visible = pet_is_visible(app);
     let (click_through, show_hide, settings_label, characters_label, quit) =
         tray_labels(language, visible);
     let checked = app
@@ -1247,6 +1328,9 @@ static LOG_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 static LOG_PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 #[cfg(target_os = "windows")]
 static WEBVIEW_DSF: AtomicU64 = AtomicU64::new(0);
+/// The overlay page's real device pixel ratio, reported by the page itself.
+#[cfg(target_os = "windows")]
+static PAGE_DPR: AtomicU64 = AtomicU64::new(0);
 
 fn log_timestamp() -> String {
     use time::macros::format_description;
@@ -1292,6 +1376,31 @@ fn init_log(app: &AppHandle) {
     };
     *LOG_FILE.lock().unwrap() = Some(path.clone());
     let pending: Vec<String> = LOG_PENDING.lock().unwrap().drain(..).collect();
+    for line in pending {
+        append_log_line(&path, &line);
+    }
+}
+
+/// Flushes the buffered lines from a process that exits before `init_log` can
+/// run (the pre-window elevation handoff). Resolving the log directory needs an
+/// `AppHandle`, so the identifier is read straight from the bundled config.
+#[cfg(target_os = "windows")]
+fn flush_early_log() {
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))
+    else {
+        return;
+    };
+    let Some(identifier) = config.get("identifier").and_then(|value| value.as_str()) else {
+        return;
+    };
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let pending: Vec<String> = LOG_PENDING.lock().unwrap().drain(..).collect();
+    let path = std::path::Path::new(&local)
+        .join(identifier)
+        .join("logs")
+        .join("frank-tappo.log");
     for line in pending {
         append_log_line(&path, &line);
     }
@@ -1400,11 +1509,12 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-// WebView2 multiplies the monitor DPI by the Windows text-scale accessibility
-// setting into its device scale factor, so text scaling (125%+) shrinks the CSS
-// viewport relative to the native window and clips the pet. RasterizationScale
-// cannot correct this; the scale factor must be pinned via Chromium's switch,
-// which must reach the WebView2 environment before any webview is created.
+// Declaring PerMonitorV2 before the first window exists is what makes the DPI below
+// read the real monitor scale instead of the 96-DPI virtualized value. The Chromium
+// switch that goes with it is not a fix: the WebView2 runtime drops it, so the
+// browser process command line never carries it, and the page still rasterizes at
+// monitor DPI times the Windows text-size setting. `overlay_factor` is what keeps
+// the clip region aligned with that scale.
 #[cfg(target_os = "windows")]
 fn ensure_webview_scale_factor_arg() {
     use windows_sys::Win32::System::Environment::{
@@ -1444,6 +1554,8 @@ fn ensure_webview_scale_factor_arg() {
     WEBVIEW_DSF.store(factor.to_bits(), Ordering::Relaxed);
     log_line(&format!("[webview] pinned device scale factor {factor} for WebView2"));
 }
+
+
 
 fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let language = resolved_language(app);
@@ -1537,6 +1649,12 @@ async fn toggle_settings_window(app: AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    install_panic_log_hook();
+    // A limited process cannot see input aimed at elevated windows, so every
+    // launch is handed to the elevation task while it still has no window,
+    // no webview and nothing to tear down.
+    #[cfg(target_os = "windows")]
+    elevation::handoff_before_windows();
     #[cfg(target_os = "windows")]
     ensure_webview_scale_factor_arg();
     tauri::Builder::default()
@@ -1547,8 +1665,6 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             init_log(app.handle());
-            install_panic_log_hook();
-            log_permission_status(&permission_status());
 
             #[cfg(target_os = "macos")]
             if !permissions::listen_access() {
@@ -1556,35 +1672,12 @@ pub fn run() {
             }
 
             let settings = settings::load(app.handle());
-
-            // Hand this launch over to the scheduled task before anything else
-            // starts: the task relaunches the pet with the highest available
-            // token, which is the only way a limited process can observe input
-            // aimed at elevated games and launchers (UIPI filters it otherwise).
-            #[cfg(target_os = "windows")]
-            if settings.game_count && !elevation::is_elevated() {
-                let executable = std::env::current_exe().unwrap_or_default();
-                if elevation::task_matches(&executable) {
-                    match elevation::run_task() {
-                        Ok(()) => {
-                            log_line("[elevation] relaunching through the scheduled task");
-                            std::process::exit(0);
-                        }
-                        Err(error) => {
-                            log_line(&format!("[elevation] scheduled task launch failed: {error}"))
-                        }
-                    }
-                } else {
-                    log_line(
-                        "[elevation] game counting is enabled but the scheduled task is missing or stale; staying limited",
-                    );
-                }
-            }
-
-            input::init_counter(app.handle())?;
             let initial_scale = settings.scale;
             let initial_hidden = settings.hidden;
             let initial_taskbar_icon = settings.taskbar_icon;
+            app.manage(SettingsState(Mutex::new(settings.clone())));
+
+            input::init_counter(app.handle())?;
             #[cfg(target_os = "windows")]
             let elevated = elevation::is_elevated();
             #[cfg(not(target_os = "windows"))]
@@ -1606,7 +1699,7 @@ pub fn run() {
                 .map(|factor| factor.to_string())
                 .unwrap_or_else(|| String::from("?"));
             log_line(&format!(
-                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} taskbar_icon={} game_count={} | elevated={elevated} | exe={}",
+                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} taskbar_icon={} | elevated={elevated} | exe={}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -1615,12 +1708,11 @@ pub fn run() {
                 settings.scale,
                 settings.hidden,
                 settings.taskbar_icon,
-                settings.game_count,
                 std::env::current_exe()
                     .map(|path| path.display().to_string())
                     .unwrap_or_default(),
             ));
-            app.manage(SettingsState(Mutex::new(settings)));
+            log_permission_status(&permission_status());
 
             let language = resolved_language(app.handle());
             let menu = build_tray_menu(app.handle(), language)?;
@@ -1638,21 +1730,10 @@ pub fn run() {
                         set_click_through_enabled(app, enabled);
                     }
                     "show_hide" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            match window.is_visible() {
-                                Ok(visible) => {
-                                    if let Err(error) = set_pet_hidden_state(app, visible) {
-                                        log_line(&format!(
-                                            "[window] failed to toggle pet visibility: {error}"
-                                        ));
-                                    }
-                                }
-                                Err(error) => {
-                                    log_line(&format!(
-                                        "[window] failed to read pet visibility: {error}"
-                                    ))
-                                }
-                            }
+                        if let Err(error) = set_pet_hidden_state(app, pet_is_visible(app)) {
+                            log_line(&format!(
+                                "[window] failed to toggle pet visibility: {error}"
+                            ));
                         }
                     }
                     "settings" => open_settings_window(app, Some("general")),
@@ -1664,15 +1745,21 @@ pub fn run() {
 
             #[cfg(target_os = "macos")]
             prepare_pet_canvas(app.handle())?;
-            apply_pet_scale(app.handle(), initial_scale)?;
-            position_pet_at_startup(app.handle());
+            // The native subclass is what marks this HWND as the overlay every clip
+            // below is applied to, so it must exist before the first canvas commit.
+            #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
-                #[cfg(target_os = "windows")]
                 if initial_taskbar_icon {
                     let _ = window.set_skip_taskbar(false);
                 }
-                #[cfg(target_os = "windows")]
-                windows_pet::install(&window, true)?;
+                if let Err(error) = windows_pet::install(&window, true) {
+                    log_line(&format!("[window] failed to install pet overlay: {error}"));
+                    return Err(error.into());
+                }
+            }
+            apply_pet_scale(app.handle(), initial_scale)?;
+            position_pet_at_startup(app.handle());
+            if let Some(window) = app.get_webview_window("main") {
                 let handle = window.clone();
                 window.on_window_event(move |event| {
                     #[cfg(target_os = "windows")]
@@ -1709,12 +1796,17 @@ pub fn run() {
             }
 
             // The main window starts hidden so a persisted "hide pet" does not flash
-            // on screen during startup; showing it also refreshes the tray labels.
-            if !initial_hidden {
-                if let Some(window) = app.get_webview_window("main") {
-                    if let Err(error) = show_pet_window(&window) {
-                        log_line(&format!("[window] failed to show pet: {error}"));
-                    }
+            // on screen during startup. On Windows a hidden pet is still a visible
+            // window clipped to nothing (that is what keeps its taskbar button), so
+            // the hidden case goes through the native hide rather than staying unshown.
+            if let Some(window) = app.get_webview_window("main") {
+                let result = if initial_hidden {
+                    hide_pet_window(&window)
+                } else {
+                    show_pet_window(&window)
+                };
+                if let Err(error) = result {
+                    log_line(&format!("[window] failed to set pet visibility: {error}"));
                 }
             }
             refresh_tray(app.handle());
@@ -1736,7 +1828,6 @@ pub fn run() {
             set_accessory,
             set_drag_disabled,
             set_taskbar_icon,
-            set_game_count,
             set_pet_hidden,
             preview_opacity,
             set_opacity,
@@ -1747,6 +1838,7 @@ pub fn run() {
             end_pet_drag,
             begin_overlay_pet_drag,
             end_overlay_pet_drag,
+            set_overlay_page_scale,
             focus_pet,
             toggle_settings_window,
             reveal_log_file,
@@ -1765,7 +1857,24 @@ pub fn run() {
 
 #[cfg(test)]
 mod tray_tests {
-    use super::{settings_window_title, tray_labels};
+    use super::{pet_visibility, settings_window_title, tray_labels};
+
+    #[test]
+    fn a_region_hidden_pet_counts_as_off_screen() {
+        // Hiding the pet no longer hides the window on Windows (the empty clip is
+        // what hides it) so the taskbar button survives; every tray label and toggle
+        // has to read that state rather than the window's visibility.
+        assert!(!pet_visibility(true, true));
+        assert!(
+            !pet_visibility(true, false),
+            "a hide not yet pushed to the window is still a hidden pet"
+        );
+        assert!(
+            !pet_visibility(false, true),
+            "an empty clip means no pet on screen even though the window stays visible"
+        );
+        assert!(pet_visibility(false, false));
+    }
 
     #[test]
     fn visibility_item_describes_the_next_action_in_each_language() {
