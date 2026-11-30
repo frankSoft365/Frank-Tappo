@@ -8,7 +8,7 @@
 | --- | --- |
 | ![西格莉卡](./src/assets/skins/xigerika/default.png) | ![莫宁](./src/assets/skins/moning/default.png) |
 
-- 状态：**0.2.5**（2026-12-01）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.2.6**（2026-12-01）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [皮肤帧流程](./docs/skin-frames-workflow.md) · [开发日志](./docs/dev-log.md) · [M0 技术验证（历史）](./docs/M0-technical-verification.md)
@@ -32,6 +32,13 @@
 - Windows：启动日志顺序改为反映真实执行顺序（转交 → WebView2 参数 → 会话横幅 → 权限 → 输入监听）。
 - 本版安装包：`Frank.Tappo_0.2.5_x64-setup.exe`（NSIS，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`），见 [Release v0.2.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.5)。
 - 已知限制：升级或移动安装位置后，计划任务仍指向旧 exe 路径，重启一次应用即可自动重建；桌宠的物理尺寸现在随文本缩放变化，设置里的「大小」滑杆含义是 CSS 尺寸而非屏幕尺寸。
+- 已知问题（0.2.5）：点「隐藏桌宠」再点「显示桌宠」后，整个应用无响应（页面不再更新，只能结束进程；独立线程的计数仍在累加，所以气泡数字会滞后）。原因是 unhide 时主线程重复锁同一个几何互斥量而自锁，托盘菜单走的是同一条路径，因此设置页和托盘都会触发。**已在 0.2.6 修复，0.2.5 用户建议直接升级。**
+
+## 0.2.6 更新
+
+- Windows：修复「隐藏桌宠 → 显示桌宠」往返后整个应用无响应（0.2.5 引入）。显示时 `set_pet_hidden_state` 还持着 canvas 锁，就去调用同样要拿这把锁的 `commit_overlay_canvas`；标准库 Mutex 不可重入，于是主线程每次显示都把自己锁死——设置页开关和托盘菜单走同一条路径，两边都能触发。计数跑在独立线程，所以现象是「气泡数字还在涨、页面彻底不动」，只能结束进程。现在改为先把几何拷出、锁在语句结束即释放，再提交 canvas。
+- 本版安装包：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），见 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)。
+- 除该回归修复外，0.2.6 与 0.2.5 功能一致；文本缩放几何、隐藏保留任务栏图标、默认全窗口计数等改动均沿用 0.2.5。
 
 ## 0.2.2 试用与打包
 
@@ -46,7 +53,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.2.5）：`Frank.Tappo_0.2.5_x64-setup.exe`（NSIS，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`），从 [Release v0.2.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.5) 下载；GitHub 展示资产名时会把空格规范成点号。
+- 安装包（0.2.6）：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），从 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.2.6。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。

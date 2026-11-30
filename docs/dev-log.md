@@ -413,3 +413,23 @@
 - 安装包：`Frank Tappo_0.2.5_x64-setup.exe`，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`。
 - 验证：`cargo test --lib` 59 项通过，tsc 与 `npm run build` 通过；安装包为 `npm run tauri build -- --bundles nsis --ci` 产物。
 - 冒烟（正式产物经计划任务静默提权运行）：`session start | Frank Tappo 0.2.5 … elevated=true` → `[region] page scale 1.50 -> 2.10, re-stacking the pet canvas` → `clip=(2180,1198)-(2510,1528)` → `TASKBAR_HAS_PET=True buttons=17`；截屏确认精灵与计数气泡正常绘制（无白方块）。
+
+### 0.2.5 回归：隐藏/显示往返后整个应用无响应（主线程自锁）
+
+- 现象（用户报障）：「隐藏显示往返，应用直接无响应了」——桌宠点隐藏再点显示后页面彻底不响应，只剩独立线程的计数还在涨，气泡数字从此滞后，只能结束进程。
+- 取证（dev + WebView2 CDP 9222，逐 invoke 计时）：`hide: ok in 13ms` → `show: FAIL in 9004ms -> TIMEOUT`；页面侧 `setInterval` 仍在跑，说明渲染进程活着、卡的是 Rust 主线程；运行时日志停在 `[dbg-unhide] show_overlay returned, before commit_overlay_canvas`，下一行永不出现。
+- 首个假设被实测推翻：怀疑 `show_overlay` 的 `RedrawWindow(RDW_UPDATENOW)` 同步送 WM_PAINT 进 WebView2 子窗，去掉后仍卡死，于是把 `RDW_UPDATENOW` 原样还原（`windows_pet.rs` 与 v0.2.5 逐字相同），只保留真正的修复。
+- 根因：`set_pet_hidden_state` 写成 `if let Some(canvas) = *window.state::<AppState>().canvas.lock().unwrap() { commit_overlay_canvas(...) }`。`if let` 的临时 MutexGuard 活到整个块结束，而 `commit_overlay_canvas`（`lib.rs:495`）再锁同一个 `AppState::canvas`；std Mutex 不可重入，unhide 分支每次都在主线程上自锁。hide 分支不进这段，所以「隐藏」一直正常、「显示」必卡。
+- 修复（`lib.rs:1148`）：先把 `Option<CanvasGeometry>`（`Copy`）拷出、让 guard 在语句末尾即释放，再调用 `commit_overlay_canvas`；并就地写明「guard 跨调用存活会自锁」的原因。同时审计其余 `canvas.lock()` 站点（397、521、557、725、748、796、865、910、933），只有 `if let Some(x) = *lock()` 这一种形式会重入。
+- 验证（dev 实例，`RDW_UPDATENOW` 已还原的最终 unhide 路径）：连续 3 轮隐藏/显示往返，`hide` 13–20ms、`show` 13–15ms 全部正常返回，每轮之后 rAF 稳定 42–43 帧/700ms（约 60fps）→ 主线程没卡；像素侧同一 236×236 精灵区域截图：显示 55,169B → 隐藏 5,211B → 再显示 55,170B，精灵确实重绘回来；往返后再 `get_settings` 仍 8ms 返回。
+- 测试：`cargo test --lib` 59 项通过，`accessory_manifest` 通过。`skin_manifest` 在 pristine HEAD 上同样失败（54 条 xigerika + 1 条 moning 像素越界），与本次改动无关，另案处理。
+- 实鼠收口（用户拍板「起 dev 让你实点」）：dev 实例（pid 38284，带临时 `FRANK_TAPPO_NO_HANDOFF` 门保持 medium，不劫持计划任务）先由 CDP 预跑 3 往返正常，用户实鼠在设置页做隐藏→显示往返后结论「可以，没有bug」。
+- 流程教训：dev 二进制只要跑过一次启动，就会按 `handoff_before_windows` 的自愈逻辑把计划任务 `\FrankTappo\FrankTappo` 的 `<Command>` 改写成 `target\debug\frank-tappo.exe`，并立刻以提权身份跑起来（日志 04:15:40 `[elevation] relaunching through the scheduled task`）。调试期必须用 `FRANK_TAPPO_NO_HANDOFF` 一类的临时门挡住转交，且**收尾顺序**是：先停 dev 进程树 → 再删临时门 → 最后用正式产物启动一次让它把任务改回 `target\release\frank-tappo.exe`。本轮收尾后任务已复原，提权实例 pid 34380 跑 0.2.5。
+
+### 0.2.6 发布
+
+- 内容：只修上一条的 unhide 自锁回归（提交 59a8e94），其余功能与 0.2.5 完全一致；版本号五处升 0.2.6（提交 b9530b8）。
+- 安装包：`Frank Tappo_0.2.6_x64-setup.exe`，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`（`npm run tauri build -- --bundles nsis --ci`，release 编译 2m01s）。
+- 验证：`cargo test --lib` 59 项通过、`accessory_manifest` 通过、`npx tsc --noEmit` 与 `npm run build` 通过；`skin_manifest` 仍是素材侧失败（pristine HEAD 同样失败，与本改动无关）。构建仅有两条既有 dead_code 警告（`resized_anchor`、`open_settings`）。
+- 运行时证据：dev 实例 3 轮隐藏/显示往返（hide 13–20ms、show 13–15ms、每轮后 rAF 42–43 帧/700ms）+ 精灵区截图（显示 55,169B / 隐藏 5,211B / 再显示 55,170B）+ 用户实鼠往返结论「可以，没有bug」。
+- 冒烟（正式产物经计划任务静默提权）：`session start | Frank Tappo 0.2.6 … elevated=true` → `[region] page scale 1.50 -> 2.10` → `clip=(2180,1198)-(2510,1528)` → `TASKBAR_PIDS` 命中桌宠 pid；counter 20315、settings 仍为用户实点值（scale=0.4、hidden=false、taskbar_icon=true）。
