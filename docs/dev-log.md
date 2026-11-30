@@ -340,3 +340,13 @@
 - 两个尚未在真机取证的嫌疑（不作结论）：① `apply_canvas` 用 `GetDpiForWindow(hwnd)`，而锚点计算用 Tauri 的 `window.scale_factor()`，两者可能不同；② Chromium 的设备像素栅格吸附 / 重栅格化启发式（`cc::Layer::IsSnappedToPixelGridInTarget`）。
 - 候选方案：A = 缩放手势期间冻结 OS 几何，每步只改 CSS，松手才提交精确 frame 并收缩 region；手势中 region 只增不减，Esc/失焦/取消要有兜底收尾，同时加一次性逐步采样日志（原生 rect、CSS 变量、渲染器帧时间戳）验证上述两条嫌疑——推荐；B = 等渲染器 ack 再执行原生移动（一致但晚一帧）；C = Windows 上改成自绘（DirectComposition 小数 visual），彻底消除拆分但等于换渲染后端。
 - 本质结论：同一个变换不能交给两个提交路径 / 两个帧时钟；平台对「尺寸」和「缩放」的精度预期不同——macOS 只把窗口原点整数化，Windows 是物理像素网格、无 API 承载非整数窗口尺寸，所以 WebView 方案在 Windows 上必须绕开原生 resize。
+
+## 2026-11-30
+
+### 0.2.3：Windows 可用性收口——「更多」前台拖拽、日志与查看按钮
+
+- 用户报「打开『更多』窗口时桌宠不能拖动」。页内指针探针（CDP 安装、真实鼠标产生事件）+ Win32 消息级日志定位：覆盖层与「更多」同线程，前台是同线程窗口时点击桌宠走「同线程直接激活」，跳过 `WM_MOUSEACTIVATE`（`MA_NOACTIVATE` 拦截失效），按下事件在激活流程中被吞；旧代码又在 `WM_ACTIVATE` 里同步 `SetForegroundWindow` 抢回前台，进一步取消刚送达的按键并触发页面失焦，把刚起步的拖拽取消。对照：其它进程前台（Qoder）或「更多」关闭时拖拽正常；系统命中测试自始至终正常。
+- 修复两段。原生侧（`windows_pet.rs`）：前台弹回改为投递式（`PostMessage`），等激活完成、点击送达之后再归还前台；同线程前台时允许覆盖层完成本次激活（`MA_ACTIVATE`），其它情况维持 `MA_NOACTIVATE`——不抢焦点与 taskbar 强制激活的弹回行为不变。前端侧（`main.ts`）：激活抖动导致的短暂失焦不再取消覆盖层拖拽（改由指针释放 / `pointercancel` / 真正的 `lostpointercapture` 兜底），指针捕获被系统打断后下一次移动自动恢复，拖拽的移动与释放改为 window 级监听，拖出精灵范围也能继续跟随。用户实鼠复测确认「可以拖动了」。
+- 「查看日志」按钮修复：`reveal_log_file` 原来硬编码 macOS `open -R`，Windows 上静默失败还被前端关窗掩盖；改为平台分支（Windows 用 explorer `/select` 单原始参数），以 spawn 判定成功（explorer 成功也返回 1），前端在命令成功后再关窗。CDP 端到端验证：齿轮 → 「更多」→ 查看日志 → 资源管理器选中 `frank-tappo.log` 恰好一个窗口。
+- 日志系统改造：原来只有启动横幅，诊断全部丢在不可见的 stderr。现在 `log_line` 带本地时间戳追加到 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`（启动早期缓冲至多 200 条），会话首行记录版本、平台、DPI、皮肤、配件、缩放、可见性、exe 路径；权限、输入监听、窗口创建失败、设置失败、恐慌（含 backtrace）均改走日志。调试期的 `[wmd]` 消息级与逐窗切换的 `[focus]` 行在收口后移除，保留激活弹回结果日志。
+- 验证：Windows 11 实机（2560×1600@150%）通过——拖拽（含「更多」前台）、查看日志、日志内容；`cargo test --lib` 49 项通过，tsc 无错误。剩余实鼠项：任务栏图标点击（无聚焦特效）、悬停预览、OBS 窗口采集。
