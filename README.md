@@ -8,7 +8,7 @@
 | --- | --- |
 | ![西格莉卡](./src/assets/skins/xigerika/default.png) | ![莫宁](./src/assets/skins/moning/default.png) |
 
-- 状态：**0.2.3**（2026-11-30）；Windows 11 覆盖层方案实机验证完成（拖拽、遮挡、日志、不抢前台），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.2.4**（2026-11-30）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、游戏内计数），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [皮肤帧流程](./docs/skin-frames-workflow.md) · [开发日志](./docs/dev-log.md) · [M0 技术验证（历史）](./docs/M0-technical-verification.md)
@@ -17,6 +17,12 @@
 
 - Windows：覆盖层实现实机验证基本完成——桌宠不再影响被遮挡应用（Qoder 等）的渲染，点击不抢前台；「更多」窗口在前台时桌宠也能正常拖动；「查看日志」按钮可用；运行日志带时间戳写入本地日志文件（含会话环境与失败诊断）。
 - 本版新增 Windows x64 安装包：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），见 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3)；macOS 继续使用下方 0.2.2 DMG。
+
+## 0.2.4 更新
+
+- Windows：新增「游戏内计数」开关（设置页，默认关闭）。开启后首次需在 UAC 中授权一次创建登录计划任务；之后每次启动都会经由该任务静默以管理员权限运行（与 Wuwa Tappo 相同），从而统计运行在管理员权限下的游戏与启动器窗口里的点击。取消授权不会改动任何设置；关闭开关会删除该计划任务。
+- Windows：全局键鼠监听从低级钩子换成 Raw Input 隐藏接收窗。低级钩子在管理员权限窗口上会被 UIPI 过滤（这正是此前游戏里不计数的根因）；Raw Input sink 在普通与提权实例中都能收到完整输入，长按去重、左右键独立计数的行为不变。
+- 本版带 Windows x64 安装包（见下方 Windows 安装节）。
 
 ## 0.2.2 试用与打包
 
@@ -31,7 +37,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.2.3）：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），从 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3) 下载；GitHub 展示资产名时会把空格规范成点号。
+- 安装包（0.2.4）：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS），从 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4) 下载；GitHub 展示资产名时会把空格规范成点号。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
@@ -75,7 +81,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 - 控制栏显示累计总数与汉堡按钮，按钮无悬停变色；点汉堡开/关「更多」窗口，首次启动默认落在「角色」页，关掉后再打开继承上次所在页；托盘「设置…」「角色…」分别直达对应页。
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 设置」，顶栏可拖动。
 - 角色页：当前角色预览（顶部缺口圆，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承。
-- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
+- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、游戏内计数（仅 Windows：首次启用需在 UAC 中授权一次创建登录计划任务，之后每次启动静默以管理员运行；关闭开关会删除该任务）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
 
@@ -99,7 +105,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 | --- | --- |
 | 外壳 | Tauri 2（Rust） |
 | 前端 | TypeScript + Vite（无框架） |
-| 全局输入 | 自建 CGEventTap（macOS）/ [rdev](https://crates.io/crates/rdev)（Windows）监听键鼠；gilrs 监听手柄（macOS IOHID / Windows XInput） |
+| 全局输入 | 自建 CGEventTap（macOS）/ Raw Input 隐藏接收窗（Windows）监听键鼠；gilrs 监听手柄（macOS IOHID / Windows XInput） |
 | 角色显示 | 皮肤包六帧透明 PNG（197×164 画布），三块变化区域可见性切换、等比缩放 |
 | 设置界面 | 独立 `settings.html`（880×640 透明 WebView，启动时预创建隐藏） |
 
@@ -147,6 +153,7 @@ PRD.md                     产品需求文档
 
 - macOS 安装包为 Apple Development 开发签名、未公证；Intel Mac 未构建验证。
 - Windows 安装包未做分发签名（可能出现 SmartScreen 提示）；手柄支持仍需真机验收。
+- Windows「游戏内计数」依赖登录计划任务静默提权：首次启用需一次 UAC 授权，计划任务对当前用户可见、可随时删除；不开启时应用以普通权限运行。
 - 皮肤包 license TODO 与校验器红灯（moning 1 条 license、xigerika 54 条既有素材条目），等素材归位与 manifest 三条口径拍板。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 

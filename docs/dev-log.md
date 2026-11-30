@@ -350,3 +350,12 @@
 - 「查看日志」按钮修复：`reveal_log_file` 原来硬编码 macOS `open -R`，Windows 上静默失败还被前端关窗掩盖；改为平台分支（Windows 用 explorer `/select` 单原始参数），以 spawn 判定成功（explorer 成功也返回 1），前端在命令成功后再关窗。CDP 端到端验证：齿轮 → 「更多」→ 查看日志 → 资源管理器选中 `frank-tappo.log` 恰好一个窗口。
 - 日志系统改造：原来只有启动横幅，诊断全部丢在不可见的 stderr。现在 `log_line` 带本地时间戳追加到 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`（启动早期缓冲至多 200 条），会话首行记录版本、平台、DPI、皮肤、配件、缩放、可见性、exe 路径；权限、输入监听、窗口创建失败、设置失败、恐慌（含 backtrace）均改走日志。调试期的 `[wmd]` 消息级与逐窗切换的 `[focus]` 行在收口后移除，保留激活弹回结果日志。
 - 验证：Windows 11 实机（2560×1600@150%）通过——拖拽（含「更多」前台）、查看日志、日志内容；`cargo test --lib` 49 项通过，tsc 无错误。剩余实鼠项：任务栏图标点击（无聚焦特效）、悬停预览、OBS 窗口采集。
+
+### 0.2.4：Raw Input 输入后端与「游戏内计数」静默提权
+
+- 背景：用户报「游戏/启动器点击不计数」。排查确认米哈游启动器、原神、WuwaTappo 均以管理员权限运行，而 rdev 低级钩子、Raw Input sink、GetAsyncKeyState 轮询三个独立用户态 API 在普通权限进程里都会被 UIPI 过滤——普通权限进程没有免提权路径。用户拍板采用与 Wuwa Tappo 相同的静默提权方案。
+- 静默提权实现：新增 `elevation.rs`。首次启用开关时通过一次 UAC 创建登录计划任务 `\FrankTappo\FrankTappo`（RunLevel=HighestAvailable、LogonTrigger PT5S、Principal=用户 SID+InteractiveToken、ExecutionTimeLimit PT0S、IgnoreNew，模板与 WuwaTappo 导出一致；XML 以 UTF-16LE+BOM 写入临时文件交给 `schtasks /create`）。此后普通启动时若「游戏内计数」已开启且任务指向当前 exe，就 `schtasks /run` 静默拉起管理员实例并退出自身（零 UAC）；任务缺失或指向旧路径时保持普通权限运行，防止被陈旧任务劫持。关闭开关会删除任务。
+- Raw Input 重写（`input.rs` 平台层）：隐藏消息窗注册 `RIDEV_INPUTSINK` 键鼠接收，`WM_INPUT` 中键盘按扫描码+E0/E1 去重、鼠标按五键位独立去重，滚轮/移动不计数；长按忽略自动重复、同一按键释放后重新累计的语义与旧后端一致。`Cargo.toml` 删除 rdev，windows-sys 增加 `Win32_Security`/`Win32_Security_Authorization`/`Win32_System_LibraryLoader`/`Win32_System_Registry`。
+- 设置与 UI：`settings.rs` 新增 `game_count`（默认 false）与 `game_count_available`（仅 Windows）；`settings.html`/`settings.ts` 新增「游戏内计数」开关行与状态行（等待授权 / 已启用需重启 / 已关闭 / 失败回退），i18n 中英各六键，LICENSES 移除 rdev。启动引导位于 `init_counter` 之前，会话首行日志增加 `game_count=` 与 `elevated=` 字段。
+- 验证：`cargo test --lib` 57 项通过（含计划任务 XML 契约与中文路径转义 3 项、Raw Input 去重 5 项），npm build 与 tsc 通过。Windows 11 实机端到端：一次 UAC 建任务后普通启动自动静默转交（普通实例日志 `[elevation] relaunching through the scheduled task` 后退出，管理员实例以 `game_count=true | elevated=true` 接管，全程零 UAC）；实鼠归因对账 18870→18893（外部轮询每 0.5 秒记录前台窗口标题+计数）：米哈游启动器段 +6、原神段 +7 全部入账（原神进程 elevated=True 与桌宠 elevated=True 同证跨 UIPI），Qoder 打字「好了」+10 为噪声。验收后按用户拍板恢复基线：删除测试任务与任务文件夹、结束提权实例、`game_count` 置回 false、恢复普通权限实例。
+- 已知限制：计划任务指向启用开关时的 exe 路径，升级或移动安装位置后需关闭再开启一次开关以重建任务；计划任务对当前用户可见、可随时删除；不开启该开关时应用保持普通权限运行。
