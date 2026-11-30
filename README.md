@@ -8,7 +8,7 @@
 | --- | --- |
 | ![西格莉卡](./src/assets/skins/xigerika/default.png) | ![莫宁](./src/assets/skins/moning/default.png) |
 
-- 状态：**0.2.3**（2026-11-30）；Windows 11 覆盖层方案实机验证完成（拖拽、遮挡、日志、不抢前台），macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.2.3**（2026-11-30）；Windows 11 覆盖层方案实机验证完成（拖拽、遮挡、日志、不抢前台），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [皮肤帧流程](./docs/skin-frames-workflow.md) · [开发日志](./docs/dev-log.md) · [M0 技术验证（历史）](./docs/M0-technical-verification.md)
@@ -16,7 +16,7 @@
 ## 0.2.3 更新
 
 - Windows：覆盖层实现实机验证基本完成——桌宠不再影响被遮挡应用（Qoder 等）的渲染，点击不抢前台；「更多」窗口在前台时桌宠也能正常拖动；「查看日志」按钮可用；运行日志带时间戳写入本地日志文件（含会话环境与失败诊断）。
-- 本版无新增安装包；macOS 继续使用下方 0.2.2 DMG。
+- 本版新增 Windows x64 安装包：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），见 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3)；macOS 继续使用下方 0.2.2 DMG。
 
 ## 0.2.2 试用与打包
 
@@ -29,9 +29,16 @@
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
 - 托盘菜单：「点击穿透」「隐藏桌宠 / 显示桌宠」「设置…」「角色…」「退出」。后两项直接打开「更多」窗口的对应页面。
 
-### Windows 10/11 x64 本机构建
+### Windows 10/11 x64
 
-当前不提供已验证的Windows安装包。把源码包解压到Windows电脑后，先安装Node.js 24 LTS、Rust稳定版MSVC工具链、Visual Studio 2022 Build Tools的“使用C++的桌面开发”工作负载和Windows SDK，再打开新的PowerShell窗口。
+- 安装包（0.2.3）：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），从 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3) 下载；GitHub 展示资产名时会把空格规范成点号。
+- 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
+- 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
+- 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
+
+#### 本机构建
+
+把源码包解压到Windows电脑后，先安装Node.js 24 LTS、Rust稳定版MSVC工具链、Visual Studio 2022 Build Tools的“使用C++的桌面开发”工作负载和Windows SDK，再打开新的PowerShell窗口。
 
 在包含package.json的项目目录执行：
 
@@ -43,15 +50,15 @@ cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
 npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci
 ```
 
-构建完成后，从`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`取得安装程序；首次构建需要联网下载依赖与构建工具。安装程序在缺少WebView2时可能联网安装运行时；应用本身不需要账号或远端服务。
+构建完成后，从`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`取得安装程序；首次构建需要联网下载依赖与构建工具。
 
-Windows包尚未配置分发签名，可能出现SmartScreen提示；不要关闭系统防护。发给其他同学前，在构建电脑上实际验证安装/启动、键鼠长按只计一次、松开重按、隐藏/显示菜单、设置缩放、切换角色、退出后计数恢复；手柄支持还需连接真实设备测试。构建成功不等于这些功能已通过验收。
+发给其他同学前，在构建电脑上实际验证安装/启动、键鼠长按只计一次、松开重按、隐藏/显示菜单、设置缩放、切换角色、退出后计数恢复；手柄支持还需连接真实设备测试。构建成功不等于这些功能已通过验收。
 
-#### Windows 原生拖动
+#### Windows 覆盖窗拖动
 
-Windows 拖动只从网页发送一次起始请求，随后用正确打包的原生屏幕坐标进入 Win32 原生移动循环，由系统接管鼠标捕获、持续跟随、松手和取消；不再逐帧发送拖动 IPC，也不使用网页指针捕获或动画帧队列驱动窗口。主窗口在 `WM_MOVING` 中用当前鼠标位置和按下时保存的抓取点重新计算目标位置，再按鼠标所在显示器工作区和 DPI 限制边界。抓取点在整次拖动中保持不变，窗口停在边界时反向拖动先消耗越界距离，回到允许范围后恢复原抓取点跟随，不累积偏移；不限制或移动鼠标指针。边距保持顶部/左右 24 逻辑像素、底部 0，macOS 仍走已验证的网页拖动路径。
+Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖窗里：窗内只有宠物矩形参与命中，其余区域点击穿透，不抢前台，也不影响被遮挡应用的渲染。拖动全程在网页内完成——指针捕获后直接改画布 CSS 偏移，零逐帧 IPC；真正起拖时原生侧临时解除区域裁剪（`begin_overlay_pet_drag`），松手时一次性提交（`end_overlay_pet_drag`：钳制边界、收紧区域、回写画布）。窗口本身始终不移动，因此不存在抓取点漂移或往返累积偏移；不限制或移动鼠标指针。边距保持顶部/左右 24 逻辑像素、底部 0；「更多」窗口在前台时拖动同样有效。macOS 仍走已验证的网页拖动路径。
 
-验收时分别在角色中心、边缘和控制栏按下拖动，快速来回移动并急停，检查抓取点保持、原地单击不跳位、松手/Esc 取消后不继续移动，并且能到达右侧 24 逻辑像素边距和底部边界；再在四边四角拖到屏幕边缘后反向拖回，确认多次往返不积累偏移。Windows 目标的类型检查与浏览器 IPC 回归不能替代系统级拖动验收。
+验收时分别在角色中心、边缘和控制栏按下拖动，快速来回移动并急停，检查拖动跟手、原地单击不跳位、松手后停在钳制边界内（右侧与底部可贴边）；再检查「更多」窗口在前台时仍可拖动。Windows 目标的类型检查与浏览器回归不能替代系统级拖动验收。
 
 ## 角色与皮肤包
 
@@ -68,7 +75,7 @@ Windows 拖动只从网页发送一次起始请求，随后用正确打包的原
 - 控制栏显示累计总数与汉堡按钮，按钮无悬停变色；点汉堡开/关「更多」窗口，首次启动默认落在「角色」页，关掉后再打开继承上次所在页；托盘「设置…」「角色…」分别直达对应页。
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 设置」，顶栏可拖动。
 - 角色页：当前角色预览（顶部缺口圆，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承。
-- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（在 Finder 中定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
+- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
 
@@ -126,10 +133,10 @@ index.html                 桌宠窗口
 settings.html              「更多」窗口
 src/assets/skins/<id>/     manifest.json + 六帧 PNG（xigerika / moning）
 src-tauri/src/input.rs     全局输入监听与计数持久化
-src-tauri/src/windows_pet.rs  Windows 原生拖动
+src-tauri/src/windows_pet.rs  Windows 覆盖窗、区域裁剪与非激活实现
 src-tauri/src/permissions.rs  macOS 权限检测
 src-tauri/src/settings.rs  语言 / 角色 / 大小持久化与系统语言解析
-src-tauri/src/lib.rs       窗口、托盘、命令注册、macOS 拖动
+src-tauri/src/lib.rs       窗口、托盘、命令注册、拖动命令
 src-tauri/tests/skin_manifest.rs  皮肤包校验器
 scripts/dev-macos.sh       macOS 开发启动（launchctl + 稳定签名）
 docs/                      皮肤契约、补帧流程、开发日志、M0 报告
@@ -139,7 +146,7 @@ PRD.md                     产品需求文档
 ## 已知限制
 
 - macOS 安装包为 Apple Development 开发签名、未公证；Intel Mac 未构建验证。
-- Windows 尚无已验证安装包，原生拖动与手柄仍需真机验收；无分发签名。
+- Windows 安装包未做分发签名（可能出现 SmartScreen 提示）；手柄支持仍需真机验收。
 - 皮肤包 license TODO 与校验器红灯（moning 1 条 license、xigerika 54 条既有素材条目），等素材归位与 manifest 三条口径拍板。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
