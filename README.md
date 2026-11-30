@@ -22,7 +22,7 @@
 
 - Windows：新增「游戏内计数」开关（设置页，默认关闭）。开启后首次需在 UAC 中授权一次创建登录计划任务；之后每次启动都会经由该任务静默以管理员权限运行（与 Wuwa Tappo 相同），从而统计运行在管理员权限下的游戏与启动器窗口里的点击。取消授权不会改动任何设置；关闭开关会删除该计划任务。
 - Windows：全局键鼠监听从低级钩子换成 Raw Input 隐藏接收窗。低级钩子在管理员权限窗口上会被 UIPI 过滤（这正是此前游戏里不计数的根因）；Raw Input sink 在普通与提权实例中都能收到完整输入，长按去重、左右键独立计数的行为不变。
-- 本版带 Windows x64 安装包（见下方 Windows 安装节）。
+- 本版安装包：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS，1,945,497 字节，SHA-256 `05f94ffdd39a77ed383d18ceb2542e5c4f1d289059c14ee430bf3cce4fde01b2`），见 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4)。
 
 ## 0.2.2 试用与打包
 
@@ -37,7 +37,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.2.4）：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS），从 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4) 下载；GitHub 展示资产名时会把空格规范成点号。
+- 安装包（0.2.4）：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS，1,945,497 字节，SHA-256 `05f94ffdd39a77ed383d18ceb2542e5c4f1d289059c14ee430bf3cce4fde01b2`），从 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4) 下载；GitHub 展示资产名时会把空格规范成点号。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
