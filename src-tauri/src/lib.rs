@@ -6,7 +6,7 @@ mod windows_pet;
 
 use std::io::Write;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use serde::Serialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -114,10 +114,10 @@ fn log_permission_status(status: &PermissionStatus) {
     static LAST: AtomicU8 = AtomicU8::new(255);
     let code = status.accessibility as u8 | ((status.input_monitoring as u8) << 1);
     if LAST.swap(code, Ordering::Relaxed) != code {
-        eprintln!(
+        log_line(&format!(
             "[permissions] accessibility={} input_monitoring={}",
             status.accessibility, status.input_monitoring
-        );
+        ));
     }
 }
 
@@ -125,7 +125,7 @@ fn ensure_input_listener(app: &AppHandle) {
     if !permissions::input_ready() || LISTENER_STARTED.swap(true, Ordering::Relaxed) {
         return;
     }
-    eprintln!("[input] starting global listener");
+    log_line("[input] starting global listener");
     input::spawn_listener(app.clone());
 }
 
@@ -867,7 +867,7 @@ fn position_pet_at_startup(app: &AppHandle) {
         };
         let area = monitor_rect(&monitor, factor, *monitor.work_area());
         if let Err(error) = windows_pet::place_overlay(&window, area) {
-            eprintln!("[window] failed to place pet overlay: {error}");
+            log_line(&format!("[window] failed to place pet overlay: {error}"));
             return;
         }
         let margin = (PET_MARGIN * monitor.scale_factor()).round() as i32;
@@ -894,10 +894,10 @@ fn position_pet_at_startup(app: &AppHandle) {
             size,
         };
         if let Err(error) = windows_pet::apply_canvas(&window, frame) {
-            eprintln!("[window] failed to apply pet region: {error}");
+            log_line(&format!("[window] failed to apply pet region: {error}"));
         }
         if let Err(error) = emit_windows_canvas(app, &window, canvas.scale, offset) {
-            eprintln!("[window] failed to sync pet canvas: {error}");
+            log_line(&format!("[window] failed to sync pet canvas: {error}"));
         }
         return;
     }
@@ -1014,7 +1014,7 @@ fn set_taskbar_icon(app: AppHandle, enabled: bool) -> Result<settings::SettingsV
     #[cfg(target_os = "windows")]
     if let Some(window) = app.get_webview_window("main") {
         if let Err(error) = window.set_skip_taskbar(!enabled) {
-            eprintln!("[window] failed to set taskbar icon: {error}");
+            log_line(&format!("[window] failed to set taskbar icon: {error}"));
         }
     }
     let _ = app.emit("settings:changed", view.clone());
@@ -1063,7 +1063,7 @@ fn set_pet_hidden_state(app: &AppHandle, hidden: bool) -> Result<settings::Setti
             show_pet_window(&window)
         };
         if let Err(error) = result {
-            eprintln!("[window] failed to set pet visibility: {error}");
+            log_line(&format!("[window] failed to set pet visibility: {error}"));
         }
     }
     refresh_tray(app);
@@ -1210,20 +1210,84 @@ fn log_file_path(app: &AppHandle) -> tauri::Result<std::path::PathBuf> {
     Ok(app.path().app_log_dir()?.join("frank-tappo.log"))
 }
 
-fn append_log_line(app: &AppHandle, line: &str) {
-    let Ok(path) = log_file_path(app) else {
-        return;
-    };
+static LOG_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+static LOG_PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+#[cfg(target_os = "windows")]
+static WEBVIEW_DSF: AtomicU64 = AtomicU64::new(0);
+
+fn log_timestamp() -> String {
+    use time::macros::format_description;
+    let format = format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
+    let now = time::OffsetDateTime::now_local().unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+    now.format(&format).unwrap_or_else(|_| String::from("?"))
+}
+
+fn append_log_line(path: &std::path::Path, line: &str) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
+        .open(path)
     {
         let _ = writeln!(file, "{line}");
     }
+}
+
+/// Timestamped diagnostic line: mirrored to stderr for the dev console and to
+/// the log file that the settings window's view-logs button opens. Lines emitted
+/// before `init_log` (e.g. the WebView2 scale factor pinning) are buffered.
+fn log_line(line: &str) {
+    let stamped = format!("{} {line}", log_timestamp());
+    eprintln!("{line}");
+    match LOG_FILE.lock().unwrap().clone() {
+        Some(path) => append_log_line(&path, &stamped),
+        None => {
+            let mut pending = LOG_PENDING.lock().unwrap();
+            if pending.len() >= 200 {
+                pending.remove(0);
+            }
+            pending.push(stamped);
+        }
+    }
+}
+
+fn init_log(app: &AppHandle) {
+    let Ok(path) = log_file_path(app) else {
+        return;
+    };
+    *LOG_FILE.lock().unwrap() = Some(path.clone());
+    let pending: Vec<String> = LOG_PENDING.lock().unwrap().drain(..).collect();
+    for line in pending {
+        append_log_line(&path, &line);
+    }
+}
+
+/// Panics are the one thing users report as "it just closed": with no console in
+/// release, the hook is the only way they reach the log file.
+fn install_panic_log_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| String::from("non-string panic payload"));
+        let location = info
+            .location()
+            .map(|location| {
+                format!(
+                    "{}:{}:{}",
+                    location.file(),
+                    location.line(),
+                    location.column()
+                )
+            })
+            .unwrap_or_else(|| String::from("<unknown>"));
+        let trace = std::backtrace::Backtrace::force_capture();
+        log_line(&format!("panic at {location}: {payload}\n{trace}"));
+    }));
 }
 
 #[tauri::command]
@@ -1235,10 +1299,37 @@ fn reveal_log_file(app: AppHandle) -> Result<(), String> {
     if !path.exists() {
         std::fs::File::create(&path).map_err(|error| error.to_string())?;
     }
-    std::process::Command::new("open")
-        .arg("-R")
-        .arg(&path)
-        .status()
+    reveal_in_file_manager(&path).map_err(|error| {
+        log_line(&format!("[logs] failed to open the log folder: {error}"));
+        error
+    })
+}
+
+fn reveal_in_file_manager(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg("-R").arg(path);
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut command = std::process::Command::new("explorer.exe");
+        // One raw argument: Rust's regular quoting would split `/select,` and
+        // the path and explorer would open Documents instead of the log.
+        command.raw_arg(format!("/select,\"{}\"", path.display()));
+        command
+    };
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(path.parent().unwrap_or(path));
+        command
+    };
+    // explorer.exe exits with 1 even on success, so only a failed spawn counts.
+    command
+        .spawn()
         .map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -1317,7 +1408,8 @@ fn ensure_webview_scale_factor_arg() {
     unsafe {
         SetEnvironmentVariableW(wide_var.as_ptr(), wide_args.as_ptr());
     }
-    eprintln!("[webview] pinned device scale factor {factor} for WebView2");
+    WEBVIEW_DSF.store(factor.to_bits(), Ordering::Relaxed);
+    log_line(&format!("[webview] pinned device scale factor {factor} for WebView2"));
 }
 
 fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -1365,7 +1457,7 @@ fn open_settings_window(app: &AppHandle, page: Option<&str>) {
             let _ = window.set_focus();
             let _ = window.emit("settings:navigate", page);
         }
-        Err(error) => eprintln!("[settings] failed to open window: {error}"),
+        Err(error) => log_line(&format!("[settings] failed to open window: {error}")),
     }
 }
 
@@ -1421,11 +1513,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            eprintln!("[app] exe={:?}", std::env::current_exe().ok());
-            append_log_line(
-                app.handle(),
-                &format!("Frank Tappo {} — session start", env!("CARGO_PKG_VERSION")),
-            );
+            init_log(app.handle());
+            install_panic_log_hook();
             log_permission_status(&permission_status());
 
             #[cfg(target_os = "macos")]
@@ -1438,6 +1527,36 @@ pub fn run() {
             let initial_scale = settings.scale;
             let initial_hidden = settings.hidden;
             let initial_taskbar_icon = settings.taskbar_icon;
+            #[cfg(target_os = "windows")]
+            let pinned_dsf = {
+                let bits = WEBVIEW_DSF.load(Ordering::Relaxed);
+                if bits == 0 {
+                    String::from("-")
+                } else {
+                    f64::from_bits(bits).to_string()
+                }
+            };
+            #[cfg(not(target_os = "windows"))]
+            let pinned_dsf = String::from("-");
+            let window_dpr = app
+                .get_webview_window("main")
+                .and_then(|window| window.scale_factor().ok())
+                .map(|factor| factor.to_string())
+                .unwrap_or_else(|| String::from("?"));
+            log_line(&format!(
+                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} taskbar_icon={} | exe={}",
+                env!("CARGO_PKG_VERSION"),
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                settings.skin,
+                settings.accessory,
+                settings.scale,
+                settings.hidden,
+                settings.taskbar_icon,
+                std::env::current_exe()
+                    .map(|path| path.display().to_string())
+                    .unwrap_or_default(),
+            ));
             app.manage(SettingsState(Mutex::new(settings)));
 
             let language = resolved_language(app.handle());
@@ -1460,13 +1579,15 @@ pub fn run() {
                             match window.is_visible() {
                                 Ok(visible) => {
                                     if let Err(error) = set_pet_hidden_state(app, visible) {
-                                        eprintln!(
+                                        log_line(&format!(
                                             "[window] failed to toggle pet visibility: {error}"
-                                        );
+                                        ));
                                     }
                                 }
                                 Err(error) => {
-                                    eprintln!("[window] failed to read pet visibility: {error}")
+                                    log_line(&format!(
+                                        "[window] failed to read pet visibility: {error}"
+                                    ))
                                 }
                             }
                         }
@@ -1503,7 +1624,7 @@ pub fn run() {
                             if let Err(error) =
                                 apply_pet_scale_on_main_thread(handle.app_handle(), scale)
                             {
-                                eprintln!("[window] failed to update pet DPI: {error}");
+                                log_line(&format!("[window] failed to update pet DPI: {error}"));
                             }
                         }
                     }
@@ -1514,14 +1635,14 @@ pub fn run() {
                             | WindowEvent::ScaleFactorChanged { .. }
                     ) {
                         if let Err(error) = keep_pet_on_screen(&handle) {
-                            eprintln!("[window] failed to constrain pet: {error}");
+                            log_line(&format!("[window] failed to constrain pet: {error}"));
                         }
                     }
                 });
             }
 
             if let Err(error) = build_settings_window(app.handle()) {
-                eprintln!("[settings] failed to preload window: {error}");
+                log_line(&format!("[settings] failed to preload window: {error}"));
             }
 
             // The main window starts hidden so a persisted "hide pet" does not flash
@@ -1529,7 +1650,7 @@ pub fn run() {
             if !initial_hidden {
                 if let Some(window) = app.get_webview_window("main") {
                     if let Err(error) = show_pet_window(&window) {
-                        eprintln!("[window] failed to show pet: {error}");
+                        log_line(&format!("[window] failed to show pet: {error}"));
                     }
                 }
             }

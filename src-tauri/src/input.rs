@@ -113,10 +113,10 @@ impl Counter {
             }
             drop(count);
             if let Err(error) = self.save() {
-                eprintln!(
+                crate::log_line(&format!(
                     "[input] failed to save counter {}: {error}",
                     self.path.display()
-                );
+                ));
             }
         }
     }
@@ -173,10 +173,10 @@ pub fn get_input_count(app: AppHandle) -> String {
 pub fn shutdown_counter(app: &AppHandle) {
     if let Some(counter) = app.try_state::<Arc<Counter>>() {
         if let Err(error) = counter.shutdown() {
-            eprintln!(
+            crate::log_line(&format!(
                 "[input] failed to flush counter {}: {error}",
                 counter.path.display()
-            );
+            ));
         }
     }
 }
@@ -222,7 +222,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
             let mut gamepads = match GilrsBuilder::new().with_force_feedback(false).build() {
                 Ok(gamepads) => gamepads,
                 Err(error) => {
-                    eprintln!("[input] gamepad support unavailable: {error}");
+                    crate::log_line(&format!("[input] gamepad support unavailable: {error}"));
                     return;
                 }
             };
@@ -232,10 +232,10 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 .gamepads()
                 .map(|(id, _)| (id, Instant::now() + settle_time))
                 .collect();
-            eprintln!(
+            crate::log_line(&format!(
                 "[input] gamepad listener ready ({} connected)",
                 ready_at.len()
-            );
+            ));
 
             while let Some(event) = gamepads.next_event_blocking(None) {
                 gamepads.inc();
@@ -256,7 +256,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                     _ => {}
                 }
             }
-            eprintln!("[input] gamepad listener stopped");
+            crate::log_line("[input] gamepad listener stopped");
         });
 }
 
@@ -462,7 +462,7 @@ mod platform {
                     )
                 };
                 if tap.is_null() {
-                    eprintln!("[input] CGEventTapCreate failed; input monitoring unavailable");
+                    crate::log_line("[input] CGEventTapCreate failed; input monitoring unavailable");
                     unsafe { drop(Box::from_raw(context)) };
                     return;
                 }
@@ -474,7 +474,7 @@ mod platform {
                     CFRelease(source as CFTypeRef);
                     CGEventTapEnable(tap, true);
                 }
-                eprintln!("[input] CGEventTap listening");
+                crate::log_line("[input] CGEventTap listening");
                 unsafe { CFRunLoopRun() };
             });
     }
@@ -678,7 +678,7 @@ mod platform {
                 });
 
                 if let Err(error) = result {
-                    eprintln!("[input] global listener stopped: {error:?}");
+                    crate::log_line(&format!("[input] global listener stopped: {error:?}"));
                 }
             });
     }

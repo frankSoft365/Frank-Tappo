@@ -689,8 +689,8 @@ const logsButton = document.querySelector<HTMLButtonElement>("#view-logs")!;
 logsButton.addEventListener("click", () => {
   if (!isTauri) return;
   void invoke("reveal_log_file")
-    .catch((error) => console.warn("failed to reveal logs", error))
-    .finally(() => void getCurrentWindow().close());
+    .then(() => void getCurrentWindow().close())
+    .catch((error) => console.warn("failed to reveal logs", error));
 });
 
 const quitButton = document.querySelector<HTMLButtonElement>("#quit-app")!;
