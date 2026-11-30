@@ -359,3 +359,57 @@
 - 设置与 UI：`settings.rs` 新增 `game_count`（默认 false）与 `game_count_available`（仅 Windows）；`settings.html`/`settings.ts` 新增「游戏内计数」开关行与状态行（等待授权 / 已启用需重启 / 已关闭 / 失败回退），i18n 中英各六键，LICENSES 移除 rdev。启动引导位于 `init_counter` 之前，会话首行日志增加 `game_count=` 与 `elevated=` 字段。
 - 验证：`cargo test --lib` 57 项通过（含计划任务 XML 契约与中文路径转义 3 项、Raw Input 去重 5 项），npm build 与 tsc 通过。Windows 11 实机端到端：一次 UAC 建任务后普通启动自动静默转交（普通实例日志 `[elevation] relaunching through the scheduled task` 后退出，管理员实例以 `game_count=true | elevated=true` 接管，全程零 UAC）；实鼠归因对账 18870→18893（外部轮询每 0.5 秒记录前台窗口标题+计数）：米哈游启动器段 +6、原神段 +7 全部入账（原神进程 elevated=True 与桌宠 elevated=True 同证跨 UIPI），Qoder 打字「好了」+10 为噪声。验收后按用户拍板恢复基线：删除测试任务与任务文件夹、结束提权实例、`game_count` 置回 false、恢复普通权限实例。
 - 已知限制：计划任务指向启用开关时的 exe 路径，升级或移动安装位置后需关闭再开启一次开关以重建任务；计划任务对当前用户可见、可随时删除；不开启该开关时应用保持普通权限运行。
+
+## 2026-12-01
+
+### 「游戏内计数」不再作为设置项：全窗口计数改为默认行为
+
+- 背景：用户反馈「还是不能计数」，排查为「游戏内计数」开关默认关闭（需求本意是开箱即得）。用户随即否决开关设计本身：「不应该有这个设置项。这个桌宠一开始就是任何窗口的点击都能捕获的。」
+- 关键实测：普通权限进程用 `schtasks /create` 注册 RunLevel=HighestAvailable 的任务被系统拒绝（错误：拒绝访问）——一次性管理员授权无法绕开，只能取消「可见开关」而不能取消那一次 UAC。
+- 实现：删除 `game_count`/`game_count_available` 设置与 `set_game_count` 命令（设置页开关行、状态行、i18n 中英各六键一并移除；旧 settings.json 里的 `game_count` 键在下次保存时自然消失）。启动引导改为无条件执行：Windows 上若未提权且任务缺失或陈旧（指向旧 exe 路径，例如升级或移动安装位置后），自动经一次 UAC 重建任务；随后 `schtasks /run` 静默转交并退出普通实例。取消 UAC 则本次保持普通权限运行（日志记录），下次启动自动重试。`elevation.rs` 移除随之不再使用的 `delete_task`/`task_exists`。
+- 验证：`cargo test --lib` 57 项通过，npm build/tsc 通过；Windows 实机复测见后续记录。
+
+### 启动顺序真实化：静默转交移到建窗之前
+
+- 用户要求「日志行顺序也要反映实际启动顺序」。原实现把转交放在 `setup()` 里，而 Tauri v2 的配置窗口在 `Builder::build()` 就已创建：普通实例先建窗、WebView2 随即加入共享的 EBWebView 用户数据目录，再退出交给管理员实例，日志里 `session start` 也排在转交之前。
+- 改为 `run()` 开头依次执行 `install_panic_log_hook()` → `elevation::handoff_before_windows()` → `ensure_webview_scale_factor_arg()`，之后才构造 Builder：注定退出的普通实例从此不建窗、不起 WebView2。`handoff_before_windows` 标 `#[inline(never)]`（该帧以 `process::exit` 结束，否则会被 backtrace 剥离）。转交前需要落盘的早期日志由新增的 `flush_early_log()` 处理（从 `include_str!("../tauri.conf.json")` 取 identifier 定位 `%LOCALAPPDATA%\{id}\logs\frank-tappo.log`）。`log_permission_status` 移到 `session start` 横幅之后。
+- 实测顺序：`[elevation] relaunching through the scheduled task` → `[webview] pinned device scale factor 1.5` → `session start` → `[permissions]` → `[input] starting global listener` → `raw input sink listening` → `gamepad listener ready`。
+
+### 桌宠不可见：裁剪区与精灵绘制位置永久失步
+
+- 现象：提权实例正常运行、窗口存在且可见，但屏幕上找不到桌宠。
+- 排除过程：`SetWindowRgn` 的 region 与页面 CSS 各自换算一度看起来「差一个 DPI 系数」，但把 `end_overlay_pet_drag` 的偏移强制成页面正在绘制的值后，region 立刻落到 (2295,1299)-(2524,1528)，截屏中精灵当场出现——绘制链路、region 换算、DPI 换算各自都正确，`WindowFromPoint` 落到别的窗口也只是 region 的副作用。真正的缺陷是两份状态可以永久不一致：裁剪区由 Rust 持有（同时决定可见像素与命中测试），精灵位置由页面 CSS 持有，只有拖拽结束的那次 IPC 往返负责把两者对齐。往返一丢（拖拽的 pointerup 未送达页面使 `overlayDrag` 悬挂，或 Rust 自行移动后广播未送达），region 停在旧位置、精灵画在新位置，桌宠既看不见也点不到，用户无法自愈。
+- 修复三处。Rust：`end_overlay_pet_drag` 改为返回权威 `WindowsCanvasView`（`emit_windows_canvas` 一并返回该视图），不再让页面依赖广播；`apply_canvas` 在 region 变化时写一行 `[region] clip=… frame=…`，下次复现可直接读日志判定。前端：`applyWindowsCanvas`/`setCanvasOffset` 统一维护 `canvasPainted`（页面实际绘制值），拖拽结束直接采用命令返回值、返回为空或失败时改拉 `get_windows_pet_canvas`；window 级捕获阶段 `pointerdown` 先收尾悬挂的拖拽（让 Rust 采纳其偏移），空闲时若 `canvasPainted` 与 `canvasView.offset` 偏差超过 0.5 CSS px 就重新同步，另有 2 秒看门狗兜底（仅 `windows-canvas` 生效，拖拽与同步往返期间跳过）。
+- 验证：`cargo test --lib` 57 项通过，tsc 与 npm build 通过。实机普通启动零 UAC 静默转交（`elevated=true`，exe 指向 release 产物），日志 `[region] clip=(2295,1299)-(2524,1528)` 与 2560×1600 截屏右下角精灵一致，计数继续累加。实鼠拖拽复测（含「更多」前台、拖到右下角后再拖一次）待用户确认。
+- **更正（2026-12-01 深夜）**：本节的根因判定不成立。所谓「截屏中右下角完整的精灵」实际是 Chromium 的错误页被裁剪区切成的正方形（当时的诊断二进制没有内嵌前端），不是桌宠；「强制对齐后精灵当场出现」看到的也是同一块错误页。两份状态可以永久不一致是真缺陷，但它不是「看不见桌宠」的原因，原因见下一节。本节的 IPC 返回值与 `[region]` 日志两项加固仍然有效，2 秒看门狗属于推测性兜底。
+
+### 白色方块与「看不到桌宠」的真实根因：文本缩放被 WebView2 乘进页面像素
+
+- 现象一（用户截图里的白色方块）：诊断用的 `cargo build --release` 产物（5,023,232 B）不内嵌前端，运行时按 `build.devUrl` 去 http://localhost:1420 取页面；Vite 当时已停、1420 无监听，于是 WebView2 渲染 ERR_CONNECTION_REFUSED 错误页（背景 #F6F6F6）铺满视口，再被 `SetWindowRgn` 的精灵矩形裁成 228×228 的正方形。`npm run tauri build` 的产物（5,615,616 B，差值≈dist 684K）内嵌前端，正式安装包同理，不含此问题——这是构建方式造成的诊断污染，不是产品缺陷。
+- 现象二（方块之外仍然看不见桌宠，才是产品缺陷）：`HKCU\Software\Microsoft\Accessibility\TextScaleFactor = 0x8c`（140%）。WebView2 把文本缩放乘进栅格化比例，`ICoreWebView2Controller3::get_RasterizationScale` 实测 **2.10 = 1.5 显示缩放 × 1.4 文本缩放**，页面 CSS 视口因此是 1219×727 而非 Rust 以为的 1706×1018。Rust 用 `window.scale_factor()`（1.5）换算裁剪区与钳制边界，右下角默认偏移 1530.57 CSS px 落在页面视口之外：精灵画在屏幕外，裁剪区留在正确位置，于是桌宠看不见但仍在计数。UIA 子树坐标恰为 CSS×2.1（1530.57→3214.2、152.096→320）是量化证据。
+- 影响面：全屏 overlay + CSS 偏移的几何自 0.2.1（`023c1d4`）起就按 `window.scale_factor()` 换算，因此 0.2.1~0.2.4 在文本缩放 ≠100% 的机器上都会把桌宠画在裁剪区之外；偏移足够小（<532 CSS px，即桌宠贴近左上角）时才可能露出被裁过的一条边。与是否提权无关。
+- 三条被实测否掉的「压住文本缩放」的路：① `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 里的 `--force-device-scale-factor=1.5` 根本没进浏览器进程命令行（实测 browser pid 的 cmdline 只有 10 个开关，无此开关）；② `SetZoomFactor(1.0)` 返回成功但 zoom 原本就是 1.00；③ `SetRasterizationScale(1.5)` 返回成功却对 PerMonitorV2 宿主无效（UIA 坐标仍 ×2.1）。结论：文本缩放进页面比例是 WebView2 的既定行为，宿主改不动，只能让几何跟着页面走。
+- 修复：页面成为自身像素比例的唯一来源。前端在 `initCanvasScale()` 里先 `invoke("set_overlay_page_scale", { scale: window.devicePixelRatio })`，并监听 `resize`（文本/显示缩放变化会改写 dpr）；Rust 新增 `PAGE_DPR` 与 `overlay_factor()`，`position_pet_at_startup`、`apply_pet_scale_on_main_thread`、`end_overlay_pet_drag` 三处 CSS↔物理换算改用它；`set_overlay_page_scale` 在比例变化时按 `旧/新` 重排偏移（精灵的物理位置不动），再经新提取的 `commit_overlay_canvas()` 统一钳制、重设 region、广播新 revision。`ensure_webview_scale_factor_arg` 的注释按实测改写：它真正起作用的是 PerMonitorV2 声明，那个 Chromium 开关被运行时丢弃。
+- 实测：日志 `[region] page scale 1.50 -> 2.10, re-stacking the pet canvas` → `clip=(2190,1208)-(2510,1528) frame=(2190.20,1208.60,319.40,319.40)`；UIA 精灵 Group 落在 (2099,838) 320×320，与当时的 region 完全重合，`WindowFromPoint(2200,1000)` 命中我们的 topmost 窗口（同一框内其他点被 Qoder 等 topmost 窗口压住，故截屏不能单独作证）；计数继续累加 19448→19457。`cargo test --lib` 57 项通过。
+- 待用户确认的副作用：桌宠的物理尺寸现在随文本缩放变化（140% 下 319 物理 px 而非 228），即 `scale` 滑杆的含义变成「CSS 尺寸」而非「屏幕尺寸」；若要保持只随显示缩放走，需要另一套页面内补偿。
+
+### 隐藏桌宠不再撤掉任务栏图标：空裁剪替代 `SW_HIDE`
+
+- 现象（用户报障）：「开启任务栏展示图标的情况下，点击隐藏桌宠，任务栏的图标会消失。上次 0.2.3 版本还没有这个 bug，怎么回事啊，写出bug来了？」
+- 取证：`git show v0.2.3:src-tauri/src/windows_pet.rs` 与 `v0.2.4` 同名文件的 `hide_overlay` 逐字相同，都是 `ShowWindow(hwnd, SW_HIDE)`（两版第 93-95 行）；`taskbar_icon` 的默认值在两版也一致（false）。所以这不是 0.2.4 引入的回归，而是「0.2.1 起的全屏覆盖窗」与「0.2.3 起的任务栏图标开关」组合后一直存在的缺陷——只要开着开关再点隐藏，按钮必然消失。「0.2.3 没有」这个印象代码不支持，差别只可能在当时没把这两个动作连起来用。
+- 根因：任务栏按钮跟随 `WS_VISIBLE`。开关打开时 `set_taskbar_icon` 调 `window.set_skip_taskbar(false)`，tao 据此给窗口加上 `WS_EX_APPWINDOW`（实测 exstyle `0x08040018` = NOACTIVATE|APPWINDOW|LAYERED），shell 就保留按钮；`SW_HIDE` 清掉 `WS_VISIBLE`，按钮随之被 shell 撤掉。
+- 修复：隐藏不再动可见性，改为把 region 置空。`effective_region(hidden, desired)`（`windows_pet.rs:13`）统一决策：hidden → `Some((0,0,0,0))`，否则沿用 desired（拖拽期间为 None=整窗）；`REGION` 仍保留精灵矩形，显示时按它恢复。`hide_overlay` 先 `SetWindowPos(SWP_SHOWWINDOW|SWP_NOACTIVATE|NOMOVE|NOSIZE|NOZORDER)` 兜住「从未显示过」的覆盖窗，再置 `HIDDEN` 并 `sync_region`。空 region 既不画像素也不接命中，所以视觉效果与原来的隐藏一致。
+- 显示侧：`show_overlay` 重新 `sync_region` 后补一次 `RedrawWindow(RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN|RDW_UPDATENOW)`——窗口从没失去 `WS_VISIBLE`，Windows 不会再发 `WM_SHOWWINDOW`，那条路径原本顺带做的帧刷新从此不会发生；`set_pet_hidden_state` 在 unhide 后还会 `commit_overlay_canvas` 重提交一次 canvas。
+- 准入门槛：`guarded_region_window`（hwnd 必须是 `PET_HWND` 且 `IsWindow`）不满足时保留旧的 `SW_HIDE` 回退，避免把空 region 写到一个已经销毁/不属于桌宠的窗口上。
+- 每次裁剪仍会 OR 一个屏外 2×2 marker（2562,2），让 `GetWindowRgn` 报告 COMPLEXREGION，规避 Chromium 的 NativeWindowOcclusionTracker 把这块全屏窗判定成不透明遮挡者而冻结页面绘制。
+- 可观测性：新增两行运行时日志，便于远程对账——`[region] pet hidden: clip=empty window_stays_visible=true sprite_rect=…`、`[region] pet shown: restoring the sprite clip`。
+- 验收（提权实例，只读探针）：隐藏态 `VIS=1`、`RGNBOX=2562,2,2564,4`（只剩屏外 marker）、`RGN_SIZE=2x2`、`TASKBAR_HAS_PET=True`，精灵原位置六个采样点 `WindowFromPoint` 全部落到别的窗口（不再拦截点击）；显示态裁剪区像素是精灵真色、`GA_ROOT` 祖先比对 `isPet=True`、任务栏按钮仍在。用户实鼠走托盘「隐藏桌宠/显示桌宠」两次往返（日志 03:24:04 / 03:24:10）确认运行时切换走通。
+- 副作用（待用户接受）：隐藏后窗口仍出现在任务栏与 Alt+Tab，缩略图为空白。这是「图标常驻」这一明确诉求的必然代价；若更希望隐藏时连按钮一起消失，需要把两种语义拆成两个开关。
+- 本轮诊断教训：为加两行日志而直接 `cargo build --release` 重编，产物不内嵌前端、运行时去 `build.devUrl` 取页面，Vite 已停于是渲染 ERR_CONNECTION_REFUSED 错误页，被裁剪区切成白方块——白色方块一度「重现」。改用 `npm run tauri build -- --no-bundle`（发布用 `npm run tauri build -- --bundles nsis --ci`）后页面与精灵恢复正常。结论：冒烟与发布一律走 `npm run tauri build`，`cargo build --release` 的 exe 只能用于纯 Rust 侧调试。
+
+### 0.2.5 发布
+
+- 内容：文本缩放几何修复（页面 dpr 作为换算来源）、隐藏桌宠保留任务栏图标、删除「游戏内计数」开关改为默认全窗口计数、静默转交移到建窗之前使日志顺序真实。
+- 安装包：`Frank Tappo_0.2.5_x64-setup.exe`，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`。
+- 验证：`cargo test --lib` 59 项通过，tsc 与 `npm run build` 通过；安装包为 `npm run tauri build -- --bundles nsis --ci` 产物。
+- 冒烟（正式产物经计划任务静默提权运行）：`session start | Frank Tappo 0.2.5 … elevated=true` → `[region] page scale 1.50 -> 2.10, re-stacking the pet canvas` → `clip=(2180,1198)-(2510,1528)` → `TASKBAR_HAS_PET=True buttons=17`；截屏确认精灵与计数气泡正常绘制（无白方块）。

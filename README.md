@@ -8,7 +8,7 @@
 | --- | --- |
 | ![西格莉卡](./src/assets/skins/xigerika/default.png) | ![莫宁](./src/assets/skins/moning/default.png) |
 
-- 状态：**0.2.4**（2026-11-30）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、游戏内计数），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.2.5**（2026-12-01）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [皮肤帧流程](./docs/skin-frames-workflow.md) · [开发日志](./docs/dev-log.md) · [M0 技术验证（历史）](./docs/M0-technical-verification.md)
@@ -24,6 +24,15 @@
 - Windows：全局键鼠监听从低级钩子换成 Raw Input 隐藏接收窗。低级钩子在管理员权限窗口上会被 UIPI 过滤（这正是此前游戏里不计数的根因）；Raw Input sink 在普通与提权实例中都能收到完整输入，长按去重、左右键独立计数的行为不变。
 - 本版安装包：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS，1,945,497 字节，SHA-256 `05f94ffdd39a77ed383d18ceb2542e5c4f1d289059c14ee430bf3cce4fde01b2`），见 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4)。
 
+## 0.2.5 更新
+
+- Windows：桌宠的绘制位置改由页面自己上报的像素比例（`window.devicePixelRatio`）决定。开启系统「文本缩放」（本机 140%）时，WebView2 会把文本缩放乘进页面栅格化比例，旧版本按显示缩放换算裁剪区，导致角色被画到裁剪区之外——屏幕上找不到桌宠，但它仍在计数。0.2.1~0.2.4 在文本缩放 ≠100% 的机器上都有此问题，0.2.5 起修复。
+- Windows：「隐藏桌宠」不再撤掉任务栏图标。此前隐藏走 `ShowWindow(SW_HIDE)`，会清掉窗口的可见标志、shell 随之收起任务栏按钮；现在隐藏改为把裁剪区置空（既不绘制也不接收点击），窗口保持可见，任务栏图标常驻。代价是隐藏后窗口仍出现在任务栏与 Alt+Tab 列表里，缩略图为空白。
+- Windows：全窗口计数改为默认行为，删除设置页的「游戏内计数」开关。静默提权（计划任务）在建窗之前完成，任何权限级别的前台窗口里的点击开箱即统计；首次仍需在一次 UAC 中授权创建计划任务，取消授权则本次以普通权限运行并在下次启动自动重试。
+- Windows：启动日志顺序改为反映真实执行顺序（转交 → WebView2 参数 → 会话横幅 → 权限 → 输入监听）。
+- 本版安装包：`Frank.Tappo_0.2.5_x64-setup.exe`（NSIS，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`），见 [Release v0.2.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.5)。
+- 已知限制：升级或移动安装位置后，计划任务仍指向旧 exe 路径，重启一次应用即可自动重建；桌宠的物理尺寸现在随文本缩放变化，设置里的「大小」滑杆含义是 CSS 尺寸而非屏幕尺寸。
+
 ## 0.2.2 试用与打包
 
 ### Apple Silicon Mac
@@ -37,7 +46,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.2.4）：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS，1,945,497 字节，SHA-256 `05f94ffdd39a77ed383d18ceb2542e5c4f1d289059c14ee430bf3cce4fde01b2`），从 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4) 下载；GitHub 展示资产名时会把空格规范成点号。
+- 安装包（0.2.5）：`Frank.Tappo_0.2.5_x64-setup.exe`（NSIS，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`），从 [Release v0.2.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.5) 下载；GitHub 展示资产名时会把空格规范成点号。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
@@ -81,7 +90,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 - 控制栏显示累计总数与汉堡按钮，按钮无悬停变色；点汉堡开/关「更多」窗口，首次启动默认落在「角色」页，关掉后再打开继承上次所在页；托盘「设置…」「角色…」分别直达对应页。
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 设置」，顶栏可拖动。
 - 角色页：当前角色预览（顶部缺口圆，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承。
-- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、游戏内计数（仅 Windows：首次启用需在 UAC 中授权一次创建登录计划任务，之后每次启动静默以管理员运行；关闭开关会删除该任务）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
+- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、在任务栏显示图标（仅 Windows）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
 
@@ -153,7 +162,8 @@ PRD.md                     产品需求文档
 
 - macOS 安装包为 Apple Development 开发签名、未公证；Intel Mac 未构建验证。
 - Windows 安装包未做分发签名（可能出现 SmartScreen 提示）；手柄支持仍需真机验收。
-- Windows「游戏内计数」依赖登录计划任务静默提权：首次启用需一次 UAC 授权，计划任务对当前用户可见、可随时删除；不开启时应用以普通权限运行。
+- Windows 全窗口计数依赖登录计划任务静默提权：首次启动需在一次 UAC 中授权创建该任务，之后每次启动自动以管理员权限静默接管；计划任务对当前用户可见、可随时删除。取消授权则本次以普通权限运行（管理员权限窗口里的点击不计），下次启动自动重试。升级或移动安装位置后需重启一次应用以重建任务。
+- Windows 隐藏桌宠后，窗口仍出现在任务栏与 Alt+Tab 列表（缩略图为空白）：这是为保留任务栏图标而做的取舍。
 - 皮肤包 license TODO 与校验器红灯（moning 1 条 license、xigerika 54 条既有素材条目），等素材归位与 manifest 三条口径拍板。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
