@@ -8,7 +8,7 @@
 | --- | --- |
 | ![西格莉卡](./src/assets/skins/xigerika/default.png) | ![莫宁](./src/assets/skins/moning/default.png) |
 
-- 状态：**0.2.6**（2026-12-01）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.2.6**（2026-12-01）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），macOS Apple Silicon 与 Windows x64 安装包均已发布，0.2.6 为双平台稳定版
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [皮肤帧流程](./docs/skin-frames-workflow.md) · [开发日志](./docs/dev-log.md) · [M0 技术验证（历史）](./docs/M0-technical-verification.md)
@@ -16,7 +16,7 @@
 ## 0.2.3 更新
 
 - Windows：覆盖层实现实机验证基本完成——桌宠不再影响被遮挡应用（Qoder 等）的渲染，点击不抢前台；「更多」窗口在前台时桌宠也能正常拖动；「查看日志」按钮可用；运行日志带时间戳写入本地日志文件（含会话环境与失败诊断）。
-- 本版新增 Windows x64 安装包：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），见 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3)；macOS 继续使用下方 0.2.2 DMG。
+- 本版新增 Windows x64 安装包：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），见 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3)；macOS 请使用 0.2.6 DMG（macOS 行为与本版一致）。
 
 ## 0.2.4 更新
 
@@ -37,15 +37,16 @@
 ## 0.2.6 更新
 
 - Windows：修复「隐藏桌宠 → 显示桌宠」往返后整个应用无响应（0.2.5 引入）。显示时 `set_pet_hidden_state` 还持着 canvas 锁，就去调用同样要拿这把锁的 `commit_overlay_canvas`；标准库 Mutex 不可重入，于是主线程每次显示都把自己锁死——设置页开关和托盘菜单走同一条路径，两边都能触发。计数跑在独立线程，所以现象是「气泡数字还在涨、页面彻底不动」，只能结束进程。现在改为先把几何拷出、锁在语句结束即释放，再提交 canvas。
-- 本版安装包：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），见 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)。
+- macOS：补齐 macOS（Apple Silicon）DMG，行为与 0.2.3 一致（0.2.4–0.2.6 的改动全部位于 Windows 专属路径）；Apple Development 签名、未公证，首次安装需在「输入监控」中授权后重启应用。
+- 本版安装包：Windows `Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`）；macOS `Frank.Tappo_0.2.6_aarch64.dmg`（4,741,553 字节，SHA-256 `5697b2b5a301aea20ad1184fe63af88ad4b3e0495cec20dedb3bf1c99dbeb785`）。见 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)。
 - 除该回归修复外，0.2.6 与 0.2.5 功能一致；文本缩放几何、隐藏保留任务栏图标、默认全窗口计数等改动均沿用 0.2.5。
 
-## 0.2.2 试用与打包
+## 安装包与试用
 
 ### Apple Silicon Mac
 
-- 安装包：`src-tauri/target/release/bundle/dmg/Frank Tappo_0.2.2_aarch64.dmg`（4,721,772 字节，SHA-256 `ad07df8c5b85e44dad5ea6e4aee4fa776499d863062796e098eddc606cf6a49a`），仅适用于M系列芯片Mac。
-- GitHub Release：[v0.2.2](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.2)（DMG 资产同名）。
+- 安装包（0.2.6）：`Frank.Tappo_0.2.6_aarch64.dmg`（4,741,553 字节，SHA-256 `5697b2b5a301aea20ad1184fe63af88ad4b3e0495cec20dedb3bf1c99dbeb785`），仅适用于 M 系列芯片 Mac。
+- GitHub Release：[v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)（DMG/EXE 资产同名，下载显示时空格会被规范成点号）。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
