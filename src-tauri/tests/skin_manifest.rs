@@ -126,32 +126,14 @@ struct Canvas {
 }
 
 /// 运行时接口层的显示参数（2026-11-27）：前端装载器把它写进 CSS 变量。
-/// 单位：`width` = 画布内显示宽度（392 设计空间的 px），`drop` = 画布行，
-/// `impact.*` = #stage 坐标系的 392 px 锚点。校验器只收字段，不判数值。
+/// 单位：`width` = 画布内显示宽度（392 设计空间的 px），`drop` = 画布行。
+/// 校验器只收字段，不判数值。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
 struct Display {
     width: usize,
     drop: usize,
-    impact: Impact,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(dead_code)]
-struct Impact {
-    color: String,
-    left: Anchor,
-    right: Anchor,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(dead_code)]
-struct Anchor {
-    x: usize,
-    y: usize,
 }
 
 /// 侧面配件挂点（2026-11-27）：画布坐标系，`x`/`y` 是配件锚角在画布里的位置，
@@ -180,6 +162,34 @@ struct Mount {
     align: String,
 }
 
+/// format 1：分层皮肤包。image 必填；头部/身体图层可缺（运行时按缺层降级），
+/// 但出现任一动作层（head2/body2/body3）时必须同时有 head1 和 body1，否则一半状态没法渲染。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layers {
+    image: String,
+    #[serde(default)]
+    head1: Option<String>,
+    #[serde(default)]
+    head2: Option<String>,
+    #[serde(default)]
+    body1: Option<String>,
+    #[serde(default)]
+    body2: Option<String>,
+    #[serde(default)]
+    body3: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileEntry {
+    file: String,
+    /// 信息性字段：哈希判定按 `sha256`，md5 只是与既有验收记录对得上。
+    #[serde(default)]
+    md5: Option<String>,
+    sha256: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -192,10 +202,17 @@ struct Manifest {
     display: Option<Display>,
     #[serde(default)]
     mounts: Option<Mounts>,
-    regions: Regions,
-    palette: Palette,
+    #[serde(default)]
+    regions: Option<Regions>,
+    #[serde(default)]
+    palette: Option<Palette>,
     provenance: String,
+    #[serde(default)]
     frames: Vec<Frame>,
+    #[serde(default)]
+    layers: Option<Layers>,
+    #[serde(default)]
+    files: Vec<FileEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -343,12 +360,15 @@ fn hand_region(hand: Hand) -> Option<RegionName> {
 
 /// 第 2 节第 1 条：一帧只允许改它自己状态用到的区域。
 fn allowed_regions<'a>(manifest: &'a Manifest, state: &State) -> Vec<(RegionName, &'a Region)> {
+    let Some(regions) = &manifest.regions else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     if let Some(name) = hand_region(state.hand) {
-        out.push((name, manifest.regions.by_name(name)));
+        out.push((name, regions.by_name(name)));
     }
     if state.eyes == Eyes::Closed {
-        out.push((RegionName::Eyes, &manifest.regions.eyes));
+        out.push((RegionName::Eyes, &regions.eyes));
     }
     out
 }
@@ -386,11 +406,20 @@ fn validate(dir: &Path) -> Report {
             return rep;
         }
     };
+    validate_common(&manifest, &mut rep);
+    match manifest.format {
+        0 => validate_frames(dir, &manifest, &mut rep),
+        1 => validate_layers(dir, &manifest, &mut rep),
+        _ => {}
+    }
+    rep
+}
 
-    // ---- 第 6 节第 1 条：契约字段、画布、帧集合、文件与哈希 ----
-    if manifest.format != 0 {
+/// 两种 format 共用的契约检查：命名、授权、挂点、色表档位、provenance。
+fn validate_common(manifest: &Manifest, rep: &mut Report) {
+    if manifest.format > 1 {
         rep.fail(format!(
-            "format = {} 本校验器不认，当前只实现 format 0",
+            "format = {} 本校验器不认（只实现 0 整帧 / 1 分层）",
             manifest.format
         ));
     }
@@ -426,25 +455,37 @@ fn validate(dir: &Path) -> Report {
             }
         }
     }
-    match manifest.palette.mode.as_str() {
+    match manifest.provenance.as_str() {
+        "source" | "derived" => {}
+        other => rep.fail(format!("provenance = {other:?} 只允许 source 或 derived")),
+    }
+    let Some(palette) = &manifest.palette else {
+        rep.fail("manifest 缺 palette 块");
+        return;
+    };
+    match palette.mode.as_str() {
         "free" | "indexed" | "core_plus_antialias" => {}
         other => rep.fail(format!(
             "palette.mode = {other:?} 不是三档之一（free / indexed / core_plus_antialias）"
         )),
     }
-    if manifest.palette.mode == "free" && manifest.palette.tol == 0 {
+    if palette.mode == "free" && palette.tol == 0 {
         rep.fail("palette.mode = free 时 tol 不许是 0：全彩抗锯齿栅格必须留 12，见第 4 节");
     }
-    if manifest.palette.mode == "indexed" && manifest.palette.tol > 0 {
+    if palette.mode == "indexed" && palette.tol > 0 {
         rep.fail("palette.mode = indexed 时 tol 必须是 0，否则卡色没有意义");
     }
-    if manifest.palette.mode == "indexed" && manifest.palette.colors.is_none() {
+    if palette.mode == "indexed" && palette.colors.is_none() {
         rep.fail("palette.mode = indexed 但没有 palette.colors 色卡");
     }
-    match manifest.provenance.as_str() {
-        "source" | "derived" => {}
-        other => rep.fail(format!("provenance = {other:?} 只允许 source 或 derived")),
-    }
+}
+
+/// format 0：六整帧 + 三区域坐标判定（契约见第 6 节）。
+fn validate_frames(dir: &Path, manifest: &Manifest, rep: &mut Report) {
+    let (Some(regions), Some(palette)) = (&manifest.regions, &manifest.palette) else {
+        rep.fail("format 0 必须有 regions 与 palette 块");
+        return;
+    };
     let states = [
         (Hand::Up, Eyes::Open),
         (Hand::Left, Eyes::Open),
@@ -454,7 +495,7 @@ fn validate(dir: &Path) -> Report {
         (Hand::Right, Eyes::Closed),
     ];
     for (hand, eyes) in states {
-        if frame_for(&manifest, hand, eyes).is_none() {
+        if frame_for(manifest, hand, eyes).is_none() {
             rep.fail(format!(
                 "frames 缺状态 hand={hand:?} / eyes={eyes:?}：六张整帧是全积，不许缺角"
             ));
@@ -494,14 +535,14 @@ fn validate(dir: &Path) -> Report {
     }
     let Some(base) = imgs.get(&(Hand::Up, Eyes::Open)) else {
         rep.fail("base（hand=up / eyes=open）解不出来，坐标判定全部跳过");
-        return rep;
+        return;
     };
     if base.px.iter().all(|p| !visible(p)) {
         rep.fail("base 整张全透明，这不是一张角色帧");
-        return rep;
+        return;
     }
 
-    let tol = manifest.palette.tol;
+    let tol = palette.tol;
     let region_sets: Vec<(RegionName, HashSet<usize>)> = [
         (RegionName::Eyes, Hand::Up, Eyes::Closed),
         (RegionName::HandLeft, Hand::Left, Eyes::Open),
@@ -519,7 +560,7 @@ fn validate(dir: &Path) -> Report {
 
     // ---- 第 2 节第 2 条 + 第 6 节第 4 条：区域实测值与两两交集 ----
     for (name, set) in &region_sets {
-        let region = manifest.regions.by_name(*name);
+        let region = regions.by_name(*name);
         let restricted: HashSet<usize> = set
             .iter()
             .copied()
@@ -642,10 +683,9 @@ fn validate(dir: &Path) -> Report {
     }
 
     // ---- 第 6 节第 5 条：色表 ----
-    match manifest.palette.mode.as_str() {
+    match palette.mode.as_str() {
         "indexed" => {
-            let colors = manifest
-                .palette
+            let colors = palette
                 .colors
                 .clone()
                 .unwrap_or_default()
@@ -708,35 +748,141 @@ fn validate(dir: &Path) -> Report {
     }
 
     // ---- 第 6 节第 7 条：lock.json ----
-    let mut lock = String::from("{\n  \"id\": ");
-    lock.push_str(&serde_json::to_string(&manifest.id).unwrap());
-    lock.push_str(",\n  \"tol\": ");
-    lock.push_str(&manifest.palette.tol.to_string());
-    lock.push_str(",\n  \"files\": [\n");
-    let entries: Vec<String> = manifest
+    let entries: Vec<(String, Option<String>)> = manifest
         .frames
         .iter()
-        .map(|f| {
-            let hex = fs::read(dir.join(&f.file))
+        .map(|f| (f.file.clone(), f.md5.clone()))
+        .collect();
+    write_lock(dir, &manifest.id, palette.tol, &entries, rep);
+}
+
+/// format 1：分层包。图层必须同画布、都进 files 并校验哈希；image 必填。
+/// 缺 head2/body2/body3 允许（运行时该状态不切换），但出现动作层就必须有 head1 + body1。
+fn validate_layers(dir: &Path, manifest: &Manifest, rep: &mut Report) {
+    let Some(layers) = &manifest.layers else {
+        rep.fail("format 1 必须有 layers 块");
+        return;
+    };
+    let named: [(&str, &Option<String>); 5] = [
+        ("head1", &layers.head1),
+        ("head2", &layers.head2),
+        ("body1", &layers.body1),
+        ("body2", &layers.body2),
+        ("body3", &layers.body3),
+    ];
+    if named.iter().any(|(_, file)| file.is_some())
+        && !(layers.head1.is_some() && layers.body1.is_some())
+    {
+        rep.fail("出现了动作图层（head2/body2/body3），但缺 head1 或 body1：待机合成不完整");
+    }
+
+    let declared: HashMap<&str, &FileEntry> =
+        manifest.files.iter().map(|f| (f.file.as_str(), f)).collect();
+    for f in &manifest.files {
+        let path = dir.join(&f.file);
+        let Ok(bytes) = fs::read(&path) else {
+            rep.fail(format!("{} 声明了但文件不存在", path.display()));
+            continue;
+        };
+        let actual = sha256_hex(&bytes);
+        if actual != f.sha256 {
+            rep.fail(format!(
+                "{} 哈希对不上：manifest 写 {}，实测 {actual}",
+                path.display(),
+                f.sha256
+            ));
+        }
+    }
+
+    let mut layer_files: Vec<(&str, &str)> = vec![("image", layers.image.as_str())];
+    for (name, file) in named {
+        if let Some(file) = file {
+            layer_files.push((name, file.as_str()));
+        }
+    }
+    if let Some(img) = decode_tracked(dir, manifest, "image", &layers.image, &declared, rep) {
+        if img.px.iter().all(|p| !visible(p)) {
+            rep.fail("image 图层整张全透明，这不是一张角色图");
+        }
+    }
+    for (name, file) in &layer_files {
+        if *name != "image" {
+            let _ = decode_tracked(dir, manifest, name, file, &declared, rep);
+        }
+    }
+
+    let entries: Vec<(String, Option<String>)> = manifest
+        .files
+        .iter()
+        .map(|f| (f.file.clone(), f.md5.clone()))
+        .collect();
+    let tol = manifest.palette.as_ref().map_or(0, |palette| palette.tol);
+    write_lock(dir, &manifest.id, tol, &entries, rep);
+}
+
+/// 解一张图层并核对画布尺寸；返回解码后的像素供 image 层做全透明检查。
+fn decode_tracked<'a>(
+    dir: &Path,
+    manifest: &Manifest,
+    name: &str,
+    file: &str,
+    declared: &HashMap<&str, &'a FileEntry>,
+    rep: &mut Report,
+) -> Option<Image> {
+    if !declared.contains_key(file) {
+        rep.fail(format!("图层 {name} 的 {file} 没写进 files 清单：哈希无从校验"));
+    }
+    match decode(&dir.join(file)) {
+        Ok(img) => {
+            if img.w != manifest.canvas.width || img.h != manifest.canvas.height {
+                rep.fail(format!(
+                    "图层 {name}（{file}）是 {}x{}，manifest.canvas 声明 {}x{}：所有图层必须是同一张画布",
+                    img.w, img.h, manifest.canvas.width, manifest.canvas.height
+                ));
+            }
+            Some(img)
+        }
+        Err(e) => {
+            rep.fail(e);
+            None
+        }
+    }
+}
+
+/// 第 6 节第 7 条：把本次校验的文件清单落成 lock.json。
+fn write_lock(
+    dir: &Path,
+    id: &str,
+    tol: u8,
+    entries: &[(String, Option<String>)],
+    rep: &mut Report,
+) {
+    let mut lock = String::from("{\n  \"id\": ");
+    lock.push_str(&serde_json::to_string(id).unwrap());
+    lock.push_str(",\n  \"tol\": ");
+    lock.push_str(&tol.to_string());
+    lock.push_str(",\n  \"files\": [\n");
+    let lines: Vec<String> = entries
+        .iter()
+        .map(|(file, md5)| {
+            let hex = fs::read(dir.join(file))
                 .map(|bytes| sha256_hex(&bytes))
                 .unwrap_or_default();
             format!(
                 "    {{ \"file\": {}, \"sha256\": {}, \"md5\": {} }}",
-                serde_json::to_string(&f.file).unwrap(),
+                serde_json::to_string(file).unwrap(),
                 serde_json::to_string(&hex).unwrap(),
-                serde_json::to_string(&f.md5).unwrap(),
+                serde_json::to_string(md5).unwrap(),
             )
         })
         .collect();
-    lock.push_str(&entries.join(",\n"));
+    lock.push_str(&lines.join(",\n"));
     lock.push_str("\n  ]\n}\n");
     let lock_path = dir.join("lock.json");
     match fs::write(&lock_path, &lock) {
         Ok(()) => rep.note(format!("lock.json 已输出到 {}", lock_path.display())),
         Err(e) => rep.fail(format!("lock.json 写不出来（{}）：{e}", lock_path.display())),
     }
-
-    rep
 }
 
 fn print_report(dir: &Path, rep: &Report) {

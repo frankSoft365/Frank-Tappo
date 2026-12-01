@@ -29,14 +29,9 @@ html.drag-disabled body:active {
   /* Per-skin runtime numbers; src/skins.ts overwrites these from the active pack's
      manifest. The defaults repeat the xigerika pack so the page still renders without JS. */
   --skin-width: 300;
-  --skin-canvas-w: 197;
-  --skin-canvas-h: 164;
-  --skin-drop: 12;
-  --impact-left-x: 138;
-  --impact-left-y: 312;
-  --impact-right-x: 66;
-  --impact-right-y: 301;
-  --impact-color: #e85431;
+  --skin-canvas-w: 459;
+  --skin-canvas-h: 401;
+  --skin-drop: 46;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -142,13 +137,91 @@ html.is-windows:not(.windows-canvas) #pet {
   visibility: visible;
 }
 
+/* Layered packs (manifest format 1): image + head1/head2 + body1/body2/body3, all on the
+   same canvas. Head paints under the body so punch arms stay in front; the side accessory
+   keeps painting above both. The root data-skin-* attributes come from src/skins.ts. */
+#pet-image,
+#pet-body-1,
+#pet-body-2,
+#pet-body-3,
+#pet-head-1,
+#pet-head-2 {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  transform: translateY(var(--art-drop));
+  visibility: hidden;
+}
+
+#pet-image,
+#pet-body-1,
+#pet-body-2,
+#pet-body-3 {
+  z-index: 2;
+}
+
+/* Body paints over the head: the punching arm (body2/body3) must stay in front of the
+   torso, not be clipped by the bust layer. Head sits underneath. */
+#pet-head-1,
+#pet-head-2 {
+  z-index: 1;
+}
+
+/* Frame sockets are single-frame whole pictures; a layered pack replaces them wholesale. */
+html[data-skin-format="1"] #pet-art,
+html[data-skin-format="1"] #pet-art-left,
+html[data-skin-format="1"] #pet-art-right,
+html[data-skin-format="1"] #pet-art-eyes,
+html[data-skin-format="1"] #pet-art-eyes-left,
+html[data-skin-format="1"] #pet-art-eyes-right {
+  display: none;
+}
+
+/* User packs drawn small (e.g. 54×60) render above their canvas size; keep those crisp.
+   Downscaled packs keep the browser's smoothing, like the built-in 459-wide canvas. */
+html[data-skin-upscale="1"] #stage img {
+  image-rendering: pixelated;
+}
+
+/* Missing idle layers degrade the whole pack to its complete image. */
+html[data-skin-format="1"][data-skin-animated="0"] #pet-image {
+  visibility: visible;
+}
+
+/* Animated composition. A missing blink or hand layer keeps the idle layer on screen. */
+html[data-skin-format="1"][data-skin-animated="1"] #stage[data-eyes="open"] #pet-head-1,
+html[data-skin-format="1"][data-skin-animated="1"][data-layer-head2="0"] #pet-head-1 {
+  visibility: visible;
+}
+
+html[data-skin-format="1"][data-skin-animated="1"][data-layer-head2="1"] #stage[data-eyes="closed"] #pet-head-2 {
+  visibility: visible;
+}
+
+html[data-skin-format="1"][data-skin-animated="1"] #stage[data-hand="up"] #pet-body-1,
+html[data-skin-format="1"][data-skin-animated="1"][data-layer-body2="0"] #stage[data-hand="left"] #pet-body-1,
+html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="0"] #stage[data-hand="right"] #pet-body-1 {
+  visibility: visible;
+}
+
+html[data-skin-format="1"][data-skin-animated="1"][data-layer-body2="1"] #stage[data-hand="left"] #pet-body-2 {
+  visibility: visible;
+}
+
+html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[data-hand="right"] #pet-body-3 {
+  visibility: visible;
+}
+
 /* Static side accessory. The mount is a canvas-coordinate anchor: x is the frame's left
    edge, y is the row whose bottom the accessory sits on (the canvas is bottom-aligned in
    the stage, minus the drop rows). The accessory declares its width against a 300u-wide
    character, so it scales with skins that render the character larger or smaller. */
 #side-accessory {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   left: calc(var(--acc-x, 0) * var(--skin-width) / var(--skin-canvas-w) * var(--pet-unit));
   bottom: calc(
     (var(--skin-canvas-h) - var(--skin-drop) - var(--acc-y, 0)) * var(--skin-width) / var(--skin-canvas-w) * var(--pet-unit)
@@ -164,37 +237,6 @@ html.is-windows:not(.windows-canvas) #pet {
 
 #side-accessory[data-layer="behind"] {
   z-index: -1;
-}
-
-#tap-impact {
-  position: absolute;
-  z-index: 3;
-  left: calc(var(--impact-left-x) * var(--pet-unit));
-  top: calc(var(--impact-left-y) * var(--pet-unit));
-  width: calc(40 * var(--pet-unit));
-  height: calc(24 * var(--pet-unit));
-  color: var(--impact-color);
-  opacity: 0;
-  transform-origin: 40% 20%;
-  pointer-events: none;
-}
-
-#tap-impact-right {
-  visibility: hidden;
-}
-
-#stage[data-hand="right"] #tap-impact {
-  left: calc(var(--impact-right-x) * var(--pet-unit));
-  top: calc(var(--impact-right-y) * var(--pet-unit));
-  transform-origin: 60% 20%;
-}
-
-#stage[data-hand="right"] #tap-impact-left {
-  visibility: hidden;
-}
-
-#stage[data-hand="right"] #tap-impact-right {
-  visibility: visible;
 }
 
 #pet-controls {

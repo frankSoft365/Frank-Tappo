@@ -15,7 +15,7 @@ if (import.meta.env.DEV) {
 if (isTauri && /Windows/i.test(navigator.userAgent)) {
   document.documentElement.classList.add("is-windows");
 }
-// Dev override, e.g. /?skin=moning — wins over the saved setting for this page load.
+// Dev override, e.g. /?skin=<id> — wins over the saved setting for this page load.
 const skinOverride = new URLSearchParams(location.search).get("skin");
 // Dev override, e.g. /?accessory=dragon — accessories are off by default.
 const accessoryOverride = new URLSearchParams(location.search).get("accessory");
@@ -33,14 +33,12 @@ let focusRequest: Promise<void> | undefined;
 const canvasView = { scale: 1, offset: { x: 0, y: 0 } };
 
 const stage = document.querySelector<HTMLElement>("#stage")!;
-const impact = document.querySelector<SVGSVGElement>("#tap-impact")!;
 const counter = document.querySelector<HTMLElement>("#tap-count")!;
 
 // Never show an empty stage: apply the fallback pack while the saved setting loads.
 initAccessories();
 void applySkin(skinOverride ?? DEFAULT_SKIN_ID);
 
-let impactAnimation: Animation | undefined;
 let armTimer: number | undefined;
 let armPending = false;
 let total = 0n;
@@ -111,23 +109,8 @@ window.setTimeout(blink, BLINK_GAP_MIN_MS);
 function tapHand() {
   if (document.hidden) return;
   // Faster inputs coalesce into one owed strike so the arm keeps a visible down-up rhythm.
-  // The spark reads #stage[data-hand], so a coalesced tap flashes on the fist that is still down.
   if (armTimer === undefined) strikeArm();
   else armPending = true;
-  impactAnimation?.cancel();
-  const burst = impact.animate(
-    [
-      { opacity: 1, transform: "scale(0.65)", offset: 0, easing: "ease-out" },
-      { opacity: 1, transform: "scale(1)", offset: 0.2 },
-      { opacity: 0.9, transform: "scale(1.04)", offset: 0.45, easing: "ease-out" },
-      { opacity: 0, transform: "scale(1.22)", offset: 1 },
-    ],
-    { duration: 180 },
-  );
-  impactAnimation = burst;
-  burst.onfinish = () => {
-    if (impactAnimation === burst) impactAnimation = undefined;
-  };
 }
 
 async function initInput() {
@@ -170,8 +153,6 @@ document.addEventListener("visibilitychange", () => {
     raiseArm();
     // A blink interrupted by hiding would otherwise stay closed until the throttled restore timer runs.
     stage.dataset.eyes = "open";
-    impactAnimation?.cancel();
-    impactAnimation = undefined;
   } else if (isTauri) {
     void invoke<string>("get_input_count").then(updateCount)
       .catch((error) => console.warn("failed to refresh input count", error));
