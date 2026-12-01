@@ -3,7 +3,7 @@
 目的：批量产出不同角色，但眨眼与拍手的动作原理完全一致。像素风是硬约束（2026-11-25 定稿）。
 manifest 是一个角色包的唯一事实源——加载器按它建帧，校验器按它判 fail，美术或 AI 按它交稿。
 
-本文件仍是草案：第 9 节三条没拍板之前不接进运行时。第 6 节的校验器已按这份契约落地在 `src-tauri/tests/skin_manifest.rs`（`cargo test` 的门，不进发布二进制），涉及色表档位与派生重算的两条留了显式 fail 分支，等拍板再补。
+本文件仍是草案：第 1–10 节是 format 0 的契约草案；接口层与图层化的落地现状见第 11、12 节。第 6 节的校验器已按这份契约落地在 `src-tauri/tests/skin_manifest.rs`（`cargo test` 的门，不进发布二进制），涉及色表档位与派生重算的两条留了显式 fail 分支，等拍板再补。
 
 ## 1. 两条不许按角色改的不变量
 
@@ -63,7 +63,7 @@ manifest 是一个角色包的唯一事实源——加载器按它建帧，校�
   // 帧来源，见第 5 节
   "provenance": "source",
 
-  // 六张全画布整帧；图层化之后这里换成 layers 段。
+  // 六张全画布整帧（format 0）；分层包换成 layers 段，见第 12 节。
   // 每条除 md5 外还有 "sha256"，那才是校验器比对的字段，实例见 src/assets/manifest.json。
   "frames": [
     { "state": { "hand": "up",    "eyes": "open"   }, "file": "default.png",              "md5": "8c72e5ba463b009a699a3b43695f6d0b" },
@@ -78,7 +78,7 @@ manifest 是一个角色包的唯一事实源——加载器按它建帧，校�
 
 `license` 字段是硬要求：正式分发前每个角色的素材授权状态必须写在包里。
 
-落地状态：`src/assets/manifest.json` 是当前角色的实例，三区域的 rows/cols/changed_px 全部由校验器实测回填（不是照抄笔记）。摘要比对用 `sha256`——`sha2` 已在 `Cargo.lock` 里，`md-5` 不在，加它要联网取新包；`md5` 保留成信息字段，与 `docs/v2-minor-updates.md` 第 1 节的验收哈希逐一对得上。第 6 节第 7 条输出的 `src/assets/lock.json` 两种摘要都写。
+落地状态：`src/assets/manifest.json` 是当前角色的实例，三区域的 rows/cols/changed_px 全部由校验器实测回填（不是照抄笔记）。摘要比对用 `sha256`——`sha2` 已在 `Cargo.lock` 里，`md-5` 不在，加它要联网取新包；`md5` 保留成信息字段，供人工比对。第 6 节第 7 条输出的 `src/assets/lock.json` 两种摘要都写。
 
 ## 4. 色表模式：允许出现哪些颜色
 
@@ -168,7 +168,7 @@ AI 的位置：只出 base 一帧和单件形状。让模型一次出六张严�
 
 - 不保证好看，只保证像素约束可机器判定；观感仍受第 7 节第 5 步的验证手段限制。
 - 不覆盖双手合拍。它的前置条件是第 2 节那 26 px 归位（顺带消掉第 4 条那 24 px 原始集合交集），以及状态机要不要允许两只手同时 down——那是独立的一个决定。
-- 不含图层化的字段设计。第 3 节的 `frames` 现在是整帧模式；切图层会换成 `layers` 段，等色表和交付形态拍板后再写。
+- 不含图层化的字段设计。第 3 节的 `frames` 现在是整帧模式；切图层会换成 `layers` 段，等色表和交付形态拍板后再写。（2026-11-30 已落地：见第 12 节。）
 
 ## 11. 插件化接口层（2026-11-27 新增，待他确认）
 
@@ -192,22 +192,18 @@ src/assets/skins/<id>/
 ```jsonc
 "display": {
   "width": 300,          // 画布内显示宽度，392 设计空间的 px（原写死的 300）
-  "drop": 12,            // 下移行数，按 sprite 画布行计（原 --art-drop 里的 12）
-  "impact": {
-    "color": "#e85431",  // 拍击闪光色（原 styles.css 里的 #e85431）
-    "left":  { "x": 138, "y": 312 },   // #stage 坐标系锚点（原 tap-impact left）
-    "right": { "x": 66,  "y": 301 }    // （原 tap-impact right）
-  }
+  "drop": 12             // 下移行数，按 sprite 画布行计（原 --art-drop 里的 12）
 }
 ```
 
 - 数值全部取自当前橙角色已验收的呈现参数，语义与旧写死值一一对应：`--art-drop: calc(var(--skin-drop) * var(--skin-width) / var(--skin-canvas-w) * var(--pet-unit))` 在 12/300/197 时与旧公式逐字等价。
 - 校验器（第 6 节）新增：`display` 可选，`deny_unknown_fields`；只收字段类型（`drop` 为 usize 即 ≥0），不判数值好坏——好看的量留给观感验收。
+- 2026-11-30 起 `display.impact` 已删除：拍击火花完全由角色原画自带（format 0 的整帧 / format 1 的动作层），前端不再绘制计数板火花（见 12.5）。
 
 ### 11.3 运行时插槽
 
 - **六个 `<img>` id 是插槽**：`pet-art` / `pet-art-left` / `pet-art-right` / `pet-art-eyes` / `pet-art-eyes-left` / `pet-art-eyes-right`，对应 manifest 六个 `state`。index.html 不再写死 `src`，CSS 可见矩阵的分工不变。
-- `applySkin(id)`（`src/skins.ts`）：等该包全部帧 decode 完成后一次性换 `src`，再把 `display` 写进 `#pet` 上的 CSS 变量（`--skin-width` / `--skin-canvas-w` / `--skin-drop` / `--impact-left-x` / `--impact-left-y` / `--impact-right-x` / `--impact-right-y` / `--impact-color`），并设 `document.documentElement.dataset.skin`。请求的包不存在时回退默认包并 `console.warn`。
+- `applySkin(id)`（`src/skins.ts`）：等该包全部帧 decode 完成后一次性换 `src`，再把 `display` 写进 `#pet` 上的 CSS 变量（`--skin-width` / `--skin-canvas-w` / `--skin-canvas-h` / `--skin-drop`），并设 `document.documentElement.dataset.skin`。请求的包不存在时回退默认包并 `console.warn`。
 - CSS 里保留橙角色默认值，JS 未跑之前页面照常渲染。
 
 ### 11.4 设置槽
@@ -223,3 +219,60 @@ src/assets/skins/<id>/
 - `?skin=zz-probe`：六态可见矩阵正确；CSS 变量 260 / 197 / 0；右锚点实测 181.633px = 180 × unit；拍击动画后回到 up。
 - 删掉探针包：默认包回归 300 / 197 / 12 / `#e85431`，右锚点 119.878px = 66 × unit；干净加载首拍 = 左手（交替规则不变）。
 - `npm run build` 绿；校验器 54 条 fail 与已知基线一致（无新增回归），两条合成越界/重叠用例通过。
+
+## 12. 图层化皮肤包（format 1，2026-11-30 落地，xigerika 首个采用）
+
+xigerika 换用高清分层设计稿后新增 format 1。第 1 节的不变量（状态机、时序、几何链路）原样不变；format 0 与 format 1 在运行时并存（0.3.0 起发布包只含 format 1 的 xigerika，format 0 管线为后续角色保留）。本章是新增契约，第 1–11 节原样未动。
+
+### 12.1 包内容
+
+```
+src/assets/skins/xigerika/
+  manifest.json
+  default.png   完整图（静态回退与设置页预览都用它）
+  head1.png     常显主体：整幅胸像、睁眼，不含手臂件
+  head2.png     闭眼主体（眨眼时短暂替换 head1）
+  body1.png     常态手臂件（贴板抬手，无火花）
+  body2.png     左手拍击手臂（带原画火花）
+  body3.png     右手拍击手臂（带原画火花）
+  lock.json     校验器输出
+```
+
+所有图层与完整图必须是同一画布（xigerika 为 459×401，统一裁到原画 alpha 并集框）。并集底边由出拳层决定（火花尾列比常态层低），常态身体会因此离画布底空出一段——用 `display.drop` 把画布整体下移补齐，让常态身体底边贴住计数板顶边（见 12.5）。
+
+### 12.2 manifest 字段
+
+```jsonc
+{
+  "format": 1,
+  "canvas": { "width": 459, "height": 401 },
+  "display": { "width": 300, "drop": 46 },
+  "layers": {
+    "image": "default.png", "head1": "head1.png", "head2": "head2.png",
+    "body1": "body1.png", "body2": "body2.png", "body3": "body3.png"
+  },
+  "files": [ { "file": "default.png", "md5": "…", "sha256": "…" }, … ]
+}
+```
+
+`files` 覆盖包内全部 PNG（含 `image`），校验器逐条核 `sha256`；format 1 不再需要 `regions` 与六帧 `frames`。
+
+### 12.3 渲染与回退
+
+- DOM：`index.html` 另有六个图层插槽（`pet-image` / `pet-head-1` / `pet-head-2` / `pet-body-1` / `pet-body-2` / `pet-body-3`），与 format 0 的六帧插槽并存；`html[data-skin-format]` 决定用哪组（format 1 时六帧插槽 `display:none`，format 0 时图层插槽保持 hidden）。
+- 叠放：头部 `z-index: 1`，`image`/身体 `z-index: 2`（出拳手臂要压在胸像前面，不被 `head` 层裁掉），侧面配件 `z-index: 3`（`behind` 变体为 −1）。
+- 组合规则（`src/styles.css`）：`head1` 在 `data-eyes=open` 时可见、`head2` 在 `closed` 时可见；`body1` 在 `hand=up` 时可见、`body2`/`body3` 分别在 `left`/`right` 时可见。
+- 回退：缺 `image` 的包加载时跳过（console.warn）；缺 `head1` 或 `body1` → `data-skin-animated=0`，整包退回静态 `image`；缺 `head2`/`body2`/`body3` → 对应 `data-layer-*=0`，该状态保持常态层，不破图、无 undefined。
+- 切换：`applySkin` 等该包全部图层 decode 后一次性置换 `src` 与根属性；并发切换用代次计数只允许最新一次生效；状态机定时器只翻 `data-hand`/`data-eyes`，不会覆盖新角色。
+
+### 12.4 校验器（format 1 分支）
+
+- `layers` 块必须存在；`layers` 里声明的每个文件必须写进 `files`，文件存在且 `sha256` 对得上，否则 fail。
+- 全部图层与 `canvas` 同尺寸；`image` 不许整张全透明。
+- 半动画包直接 fail：只要出现 head2/body2/body3 之一，就必须同时有 head1 与 body1——否则运行时只能退回静态图，属交付错误。
+- `regions`/`palette` 对 format 1 不是必填（xigerika 的 `palette.mode = free` 仅留作信息）。
+
+### 12.5 站线（xigerika 实测定值）
+
+- 站线：画布按六层 alpha 并集裁剪，并集底边由出拳层决定——body2 火花尾列到画布第 400 行，而常态层（head1/body1/default）底边只到第 351 行，空 49 行 ≈32u；再扣掉计数板 −2u 的上压，`display.drop = 46` 行，画布整体下移 30.06u，常态身体底边与板顶像素级贴合（392×392 探针实测 gap=0px，2026-11-30）。
+- 拍击火花完全来自图层原画：设计师在 body2/body3 动作层里画好的火花随出拳直接显示，前端不另绘；原 `display.impact` 锚点与 `#tap-impact` SVG 已删除（2026-11-30 用户反馈「由设计师提供角色原图的火花而非计数板提供火花」）。出拳时拳头与 baked 火花按母版设计压到板面上（母版身体底线第 499 行、左拳第 544 行）。

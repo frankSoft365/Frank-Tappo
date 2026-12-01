@@ -1,17 +1,20 @@
 # Frank Tappo
 
-跨平台的交互式桌宠：你在电脑上敲键盘、点鼠标或按手柄，桌面上的像素角色就跟着拍击回应，并累计总次数。当前内置两个角色皮肤包——默认「西格莉卡」，可选「莫宁」；角色像素、火花颜色与锚点都来自皮肤包本身，切换立即生效并自动保存。
+跨平台的交互式桌宠：你在电脑上敲键盘、点鼠标或按手柄，桌面上的像素角色就跟着拍击回应，并累计总次数。当前内置一个角色皮肤包「西格莉卡」，角色像素与动作火花全部来自皮肤包原画，切换立即生效并自动保存。
 
 角色按三块互不影响的变化区域呈现：眨眼、左手拍击、右手拍击。拍击反馈参考《Bongo Cat》（Irox Games）：鼠标移动、拖动过程、滚轮和摇杆轴不触发；长按同一个键或鼠标按钮只计一次；每次输入直接拍一下（落下 200ms / 抬起 70ms），左右手交替，快速输入不排队，只在抬手后补一拍。空闲时每 2.6–6.2 秒随机眨一次眼（闭合 280ms），与拍击互不等待。计数由原生侧累计，显示在图片下方的奶油色控制栏里；右侧汉堡按钮打开「更多」窗口（角色 / 设置）。桌宠透明无边框，可拖动（可在设置中禁用）、可等比缩放、可调透明度、可点击穿透，隐藏后仍继续计数。
 
-| 默认角色：西格莉卡 | 可选角色：莫宁 |
-| --- | --- |
-| ![西格莉卡](./src/assets/skins/xigerika/default.png) | ![莫宁](./src/assets/skins/moning/default.png) |
+![西格莉卡](./src/assets/skins/xigerika/default.png)
 
-- 状态：**0.2.3**（2026-11-30）；Windows 11 覆盖层方案实机验证完成（拖拽、遮挡、日志、不抢前台），Windows x64 安装包已发布，macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.3.0**（2026-11-30）；重构角色形象动态实现，统一角色资产模型——xigerika 升级为分层（format 1）资产，角色列表仅保留 xigerika、配件列表清空（切换与装配的装载管线保留）；Windows 11 覆盖层方案实机验证完成（拖拽、遮挡、日志、不抢前台），Windows x64 安装包已发布（0.2.3），macOS Apple Silicon 已打包至 0.2.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
-- 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [皮肤帧流程](./docs/skin-frames-workflow.md) · [开发日志](./docs/dev-log.md) · [M0 技术验证（历史）](./docs/M0-technical-verification.md)
+- 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
+
+## 0.3.0 更新
+
+- 重构角色形象动态实现，统一角色资产模型：xigerika 升级为分层资产——一张完整图 + 五个同画布透明图层（`head1/head2/body1/body2/body3`），头部在下、身体在上叠放，出拳手臂不再被胸像盖住；拍击火花完全由原画动作层提供，不再叠加计数板火花；画布按六层 alpha 并集裁剪并用 `display.drop` 补偿，常态身体底边与计数板顶边像素级贴合。
+- 角色列表仅保留 xigerika，配件列表清空；角色切换与配件装配的加载管线保留——新增角色/配件仍是新增目录即生效，设置中的角色页、配件空态与 `set_skin`/`set_accessory` 命令照常工作。
 
 ## 0.2.3 更新
 
@@ -62,11 +65,14 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 
 ## 角色与皮肤包
 
-- 每个皮肤包 = `src/assets/skins/<id>/manifest.json` + 六张同画布 PNG（197×164 画布，展示宽 300）：`手 ∈ {抬起, 左, 右} × 眼 ∈ {睁, 闭}`。
-- 三个变化区域互相独立：眨眼只换眼睛，左右手拍击只换对应手臂。渲染是整帧可见性切换（`#stage[data-hand][data-eyes]`），不是叠加覆盖层，同画布让对齐与缩放由构造保证，不会切出接缝。
-- manifest 记录画布、展示宽度、火花颜色与左右锚点、三块区域的 rows/cols/changed_px，以及六帧的 md5/sha256；运行时只读显示参数，帧位由 `src/skins.ts` 装配。
-- 新增角色不需要改拍击或眨眼代码：放入六帧并写 manifest，即出现在「更多」窗口的角色页。契约细节见 [docs/skin-manifest.md](./docs/skin-manifest.md)，补帧流程见 [docs/skin-frames-workflow.md](./docs/skin-frames-workflow.md)。
-- 校验器：`cd src-tauri && cargo test --test skin_manifest`，按契约核对帧哈希、区域交集与“区域外 0 变化”。**当前两个包仍报 fail**：license 都是 TODO（原画来源与再分发权限待确认）；xigerika 另有 54 条既有素材条目（左手帧 r=130 的 25px 边缘混色 + (151,82) 1px）。这些是已知待拍板项，不是校验器误报，细节见开发日志 2026-11-25 章节。
+- 每个皮肤包 = `src/assets/skins/<id>/manifest.json` + 像素素材；两种契约格式并存：
+  - **format 0（整帧）**：六张同画布 PNG，`手 ∈ {抬起, 左, 右} × 眼 ∈ {睁, 闭}` 六态直接切换。运行时仍支持该格式；0.3.0 起发布包只含 format 1 的 xigerika。
+  - **format 1（分层）**：一张完整图 `image` + 五个透明图层 `head1/head2/body1/body2/body3`，同一画布。`head1` 常显、`head2` 是闭眼头部；`body1` 是常态、`body2`/`body3` 是左手/右手动作。头部在下、身体在上叠放（出拳手臂不被胸像盖住），配件再压最上层；拍击火花来自动作层原画，前端不另绘。xigerika 为 459×401 画布。
+- 两种格式共享同一状态机：眨眼只翻 `data-eyes`，拍击只翻 `data-hand`，渲染由 CSS 按 `html[data-skin-format]` 组合可见性；同画布让对齐与缩放由构造保证，不会切出接缝。
+- 安全回退：format 1 缺 `head1` 或 `body1` 时整包退回静态 `image`；缺 `head2`/`body2`/`body3` 时对应状态保持常态层，不会出现破图或 undefined。切换角色时等全部图 decode 完成后一次性置换，旧定时器只翻状态属性，不会覆盖新角色；快速连点按 `armPending` 合并，不积压也不闪烁。
+- manifest 记录画布与展示宽度（含贴板下移 `drop`）；format 0 另有三块区域的 rows/cols/changed_px 与六帧摘要，format 1 是 `layers` 文件名表与 `files` 摘要。运行时只读显示参数，图位由 `src/skins.ts` 装配。
+- 新增角色不需要改拍击或眨眼代码：按[设计稿规范](./docs/design-draft-spec.md)交六张分层 PNG + manifest，即出现在「更多」窗口的角色页。契约定量见 [docs/skin-manifest.md](./docs/skin-manifest.md) 第 12 节。
+- 校验器：`cd src-tauri && cargo test --test skin_manifest`，format 0 核对帧哈希、区域交集与“区域外 0 变化”；format 1 核对图层完整性与同画布、文件哈希与半动画防护。**当前 xigerika 包只剩 1 条 license TODO fail**（原画来源与再分发权限待确认），属已知待拍板项，不是校验器误报。
 
 ## 交互与界面
 
@@ -74,7 +80,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 
 - 控制栏显示累计总数与汉堡按钮，按钮无悬停变色；点汉堡开/关「更多」窗口，首次启动默认落在「角色」页，关掉后再打开继承上次所在页；托盘「设置…」「角色…」分别直达对应页。
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 设置」，顶栏可拖动。
-- 角色页：当前角色预览（顶部缺口圆，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承。
+- 角色页：当前角色预览（底部缺口圆盘背景，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承（0.3.0 起配件列表清空，页面显示「配件列表暂无」）。
 - 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
@@ -100,7 +106,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 | 外壳 | Tauri 2（Rust） |
 | 前端 | TypeScript + Vite（无框架） |
 | 全局输入 | 自建 CGEventTap（macOS）/ [rdev](https://crates.io/crates/rdev)（Windows）监听键鼠；gilrs 监听手柄（macOS IOHID / Windows XInput） |
-| 角色显示 | 皮肤包六帧透明 PNG（197×164 画布），三块变化区域可见性切换、等比缩放 |
+| 角色显示 | 皮肤包透明 PNG：整帧六帧（format 0）或分层图层（format 1），按 `#stage[data-hand][data-eyes]` 组合可见性、等比缩放 |
 | 设置界面 | 独立 `settings.html`（880×640 透明 WebView，启动时预创建隐藏） |
 
 ## 开发
@@ -131,7 +137,7 @@ src/i18n.ts                中英文案字典与本地化应用
 src/styles.css             桌宠与控制栏样式
 index.html                 桌宠窗口
 settings.html              「更多」窗口
-src/assets/skins/<id>/     manifest.json + 六帧 PNG（xigerika / moning）
+src/assets/skins/<id>/     manifest.json + 素材（六帧整帧或分层图；当前仅 xigerika）
 src-tauri/src/input.rs     全局输入监听与计数持久化
 src-tauri/src/windows_pet.rs  Windows 覆盖窗、区域裁剪与非激活实现
 src-tauri/src/permissions.rs  macOS 权限检测
@@ -139,7 +145,7 @@ src-tauri/src/settings.rs  语言 / 角色 / 大小持久化与系统语言解�
 src-tauri/src/lib.rs       窗口、托盘、命令注册、拖动命令
 src-tauri/tests/skin_manifest.rs  皮肤包校验器
 scripts/dev-macos.sh       macOS 开发启动（launchctl + 稳定签名）
-docs/                      皮肤契约、补帧流程、开发日志、M0 报告
+docs/                      皮肤契约、设计稿规范、开发日志
 PRD.md                     产品需求文档
 ```
 
@@ -147,7 +153,7 @@ PRD.md                     产品需求文档
 
 - macOS 安装包为 Apple Development 开发签名、未公证；Intel Mac 未构建验证。
 - Windows 安装包未做分发签名（可能出现 SmartScreen 提示）；手柄支持仍需真机验收。
-- 皮肤包 license TODO 与校验器红灯（moning 1 条 license、xigerika 54 条既有素材条目），等素材归位与 manifest 三条口径拍板。
+- 皮肤包 license TODO：xigerika 包剩 1 条 license fail（原画来源与再分发权限待确认），等素材归位与 manifest 三条口径拍板。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
 ## 隐私约定（不可妥协）

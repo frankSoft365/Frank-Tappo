@@ -54,7 +54,6 @@
 - 启动日志：`[permissions] accessibility trusted: false`，全局输入监听暂不可用，需手动将开发二进制加入「辅助功能」。
 - debug 构建空闲资源：CPU ≈ 2.7%（单核）、RSS ≈ 100MB，空闲动画占用偏高，列入 M1 优化。
 - 原生窗口像素级截图被 macOS 屏幕录制权限拦截；动画与交互已通过浏览器预览 + DOM/动画状态断言验证。
-- 详见 [M0 验证报告](./M0-technical-verification.md)。
 
 ### 权限归属问题与全局输入验证（同日，第二轮）
 
@@ -350,3 +349,34 @@
 - 「查看日志」按钮修复：`reveal_log_file` 原来硬编码 macOS `open -R`，Windows 上静默失败还被前端关窗掩盖；改为平台分支（Windows 用 explorer `/select` 单原始参数），以 spawn 判定成功（explorer 成功也返回 1），前端在命令成功后再关窗。CDP 端到端验证：齿轮 → 「更多」→ 查看日志 → 资源管理器选中 `frank-tappo.log` 恰好一个窗口。
 - 日志系统改造：原来只有启动横幅，诊断全部丢在不可见的 stderr。现在 `log_line` 带本地时间戳追加到 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`（启动早期缓冲至多 200 条），会话首行记录版本、平台、DPI、皮肤、配件、缩放、可见性、exe 路径；权限、输入监听、窗口创建失败、设置失败、恐慌（含 backtrace）均改走日志。调试期的 `[wmd]` 消息级与逐窗切换的 `[focus]` 行在收口后移除，保留激活弹回结果日志。
 - 验证：Windows 11 实机（2560×1600@150%）通过——拖拽（含「更多」前台）、查看日志、日志内容；`cargo test --lib` 49 项通过，tsc 无错误。剩余实鼠项：任务栏图标点击（无聚焦特效）、悬停预览、OBS 窗口采集。
+
+### xigerika 升级为高清分层皮肤（format 1 落地）
+
+- 用户拿到更清晰专业的 xigerika 原设计稿，并给出分层渲染要求：每角色 = 一张完整图 + 五个透明图层（head1/head2/body1/body2/body3），头在上、配件最上；head2 眨眼、body2/body3 对应左/右手动作；不许 GIF/精灵表；缺层要安全回退；切换角色立即生效、旧定时器不得覆盖新角色；连续快速输入不得死锁/闪烁。配件明确不考虑（xigerika 暂无挂点）。
+- 素材：六张 PNG 从 560×560 设计稿裁到 alpha 并集框（x=67, y=148, 459×401），保证角色落在台面上而不被底部空行垫高；manifest 升 `format: 1`（layers + files 摘要，无 mounts），moning 保持 format 0。
+- 渲染：`index.html` 加六个图层插槽；`styles.css` 按 `html[data-skin-format]` 组合可见性（初版身体 z=1 在头部 z=2 之下，随后按用户反馈翻转为头部在下、身体在上，见下条）；`src/skins.ts` 双格式装载，解码全部图层后一次性置换，并发切换用代次计数只让最新一次生效；`settings.ts` 预览改用 `pack.previewUrl`（format 1 取 image 层）。
+- 回退矩阵（浏览器实测）：缺 head1/body1 → 整包静态 image；缺 head2/body2/body3 → 对应状态保持常态层；切到 moning 再切回、含 mid-blink 切换，状态属性延续且只由新包合成。
+- 校验器新增 format 1 分支：layers 必需、每个图层文件必须写进 files、sha256 同画布校验、image 不许全透明、半动画包（有动作层但缺 head1/body1）直接 fail、lock.json 照常输出；format 0 原管线不动。
+- 火花锚点回填：动作层自带设计火花，取各层火花簇质心（左 (238.8, 391.2) / 右 (128.8, 377.2) 画布 px）换算为 `display.impact` 左 (140, 294)、右 (60, 285)。此前暂定值 (141, 330)/(125, 284) 作废——它按 370u 的 stage 高度推的，实测 stage 为 305.6u（台面按钮占高），纵坐标偏低 36–64u；浏览器实测闪点与设计质心误差 < 0.5px。（紧贴修正后锚点整体下移 30.07u，见下条。）
+- 验证：`npm run build` 绿；校验器两包各剩 1 条 license TODO（已知待拍板）。浏览器 392×392 探针验证六态可见矩阵、眨眼独立于拍击、连点合并后回到 up、切换往返无残留、设置页角色预览与点选切换、配件在 xigerika 自动隐藏而在 moning 正常显示、`.windows-only` 行在非 Windows 下不显示。
+- 层序修正（用户反馈「身体在下会导致身体被盖住」）：初版身体在下、头部在上，出拳手臂会被胸像盖掉。改为头部 `z-index: 1` 在下、`image`/身体 `z-index: 2` 在上、配件 `z-index: 3`（`behind` 变体 −1）、火花 `z-index: 4`。392×392 探针复测五态（待机 / 左拳 / 右拳 / 左拳+眨眼 / 待机+眨眼）：拳头与火花完整压在胸像之前，眨眼层组合不受影响；manifest 锚点无需改动。
+- 贴板修正（用户反馈「桌宠与计数板有一定距离，应紧贴」）：画布按六层 alpha 并集裁剪，并集底边由出拳层决定（body2 火花尾列到画布第 400 行），常态层（head1/body1/default）底边只到第 351 行，空 49 行 ≈32u，再叠加计数板 −2u 上压，视觉间隙约 30u。修法不改素材：`display.drop = 46` 行，画布整体下移 30.06u，常态身体底边与板顶像素级贴合（392×392 探针实测 gap=0px）。火花锚点 y 同步 +30.07u，更新为左 (140, 324)、右 (60, 315)，闪点与 baked 火花质心仍重合（<0.5px）；出拳时拳头与火花压到板面上，与母版一致（身体底线第 499 行、左拳第 544 行）。
+- 火花来源修正（用户反馈「保留原图的火花，删除计数板上的火花，逻辑修改为由设计师提供角色原图的火花而非计数板提供火花」）：删除 index.html `#tap-impact` SVG、styles.css 的定位/显隐规则与 `--impact-*` 变量、main.ts 的 WAAPI 闪光（含 visibilitychange 清理）、skins.ts 的 impact 变量注入；`display.impact` 从 manifest 契约与校验器 `Display` 结构中移除，xigerika / moning 两份 manifest 同步删除。拍击火花现在完全由设计师原画自带（format 1 的 body2/body3 动作层），前端不另绘。`npm run build` 绿；校验器两包各剩 1 条 license TODO（基线不变）。
+- 阵容收口与 0.3.0（用户要求「将配件列表清空，角色列表仅保留xigerika，但是切换角色和装配配件的功能代码保留」）：删除 `src/assets/skins/moning/`（format 0 六帧包，提交 `0d7f4ec` 仍在 git 历史）与 `src/assets/accessories/dragon/`（小翼龙配件包）；装载管线原样保留——`import.meta.glob` 扫描、`set_skin`/`set_accessory` 命令、配件挂点、「配件列表暂无」空态均未改动，新增包仍是新增目录即生效。版本 0.2.3 → 0.3.0（`package.json` / `package-lock.json` / `Cargo.toml` / `Cargo.lock` / `tauri.conf.json`，`settings.ts` 非 Tauri 回退版本号同步），版本说明：重构角色形象动态实现，统一角色资产模型。验证：`npm run build` 绿；校验器只剩 xigerika 包 1 条 license TODO（基线）；浏览器探针（908px 逻辑宽）：角色页仅 1 张卡（单元 123.6px、选中金光正常）、配件页「No accessories yet」空态、页脚版本 v0.3.0。
+
+### 角色预览圆盘改用设计师 PNG
+
+- 用户提供缺口圆盘 PNG 并指示「缺圆预览用这个」。原预览盘是手绘 SVG 路径（圆 r=146 + 底部缺口），现改为设计师原图：`src/assets/ui/preview-disc.png`（228×207、紧裁 alpha，盘面 #f4e1c8、盘沿 #efd4b7），不使用生成的仿制图形。
+- `settings.html` 的 `<path class="preview-disc">` 换成 `<image id="preview-disc">`（x=2 y=2 w=296 h=263.45、`preserveAspectRatio="xMidYMid meet"`，实测映射 290.2×263.45、x 偏 4.91），`settings.css` 只保留 `pointer-events: none`；`settings.ts` 导入 PNG URL 并在启动时设置 `href`。
+- 位置修正（用户要求「角色底部与缺圆交点平齐」）：canvas 逐列测得盘底缺口两个交点（x≈50 / 175，行 205–206，中间缺口弧顶行 201）折算视口 y≈263.5；胸像素材平底在第 351/401 行（映射 180.24u），角色 image 框 y 由 62.48 下移到 83.3，素材平底即落在交点线上；`settings.ts` 的 `PREVIEW.y` 同步 83.3，配件预览定位基准跟随。
+- 边框压层（用户要求「圆的边框 z-index 较高、角色不溢出」）：旧手绘缺口 `clipPath` 删除，遮罩改为从原图派生的内缩版 `src/assets/ui/preview-disc-inner.png`（alpha 以半径 3px 圆盘腐蚀，盘沿实测侧边约 3px、底部约 4px），角色与配件被裁在盘沿内侧，盘沿与缺口轮廓始终在角色之上。先试过 SVG `feMorphology` 过滤遮罩内容，WKWebView 实测半径 2→12 前后零像素差异（不生效），故改为预派生静态遮罩图；`mask-type: alpha` 的 `<image>` 遮罩本身经上移 100u 测试确认有效。
+- 像素验证（WKWebView 1760×1280 离屏快照，2x）：底边逐列颜色序列均为「角色像素 → 2–3 设备像素盘沿 (239,212,183) → 页面背景」，角色任何位置不触底、不出盘。xigerika 胸像素材自带平底（强 alpha 内容到第 351/401 行）恰好够到裁切线，可见底边即遮罩线。
+- 验证：`npm run build` 绿；角色页圆盘按原图渲染、西格莉卡选中卡与版本 v0.3.0 正常。README「顶部缺口圆」修正为「底部缺口圆盘背景」（缺口在盘底，与现实现一致）。
+
+### 设计稿规范立项与旧思路文件清理
+
+- 用户提供 `xigerika/origin-sourse/高质量/`（六张 560×560 PNG），要求把设计规范写入项目、清掉落后的思路和错误的尝试相关文件。新增 `docs/design-draft-spec.md`（设计稿规范）：560×560 同画布、六文件命名与语义（default 成品 / default-without-body 主体睁眼 / close-eyes-without-body 主体闭眼 / rise 常态手臂 / left-hand、right-hand 拍击手臂带火花）、只许变的区域（眨眼只差眼部、发丝只可遮挡不可改色）、并集裁剪与打包规则。
+- 逐像素核对：仓库六层 = 高质量六张按 `x=67, y=148, 459×401`（左上角原点）裁剪，0 像素差；并集框即 459×401。眨眼真实差异核心区（>64 色差）x 188..363、y 352..414（560 画布），其余为再导出边缘噪声；`default` 与「主体 + rise」叠放结果仅 1244 px（>16 色差）落在发丝/描边边缘，形状与位置一致。
+- 复核站线（新素材下无回归）：392×392 离屏 WKWebView 探针实测常态底边落在 y≈303.0、计数板顶 303.6（gap≈−0.6px），`display.drop = 46` 与契约 12.5 描述一致；拍击态拳与火花压在板面。
+- 清理仓库旧思路文档：删除 `docs/skin-frames-workflow.md`（format 0 六帧补丁出图法）、`docs/v2-minor-updates.md`（0.2.x 增量汇总，引用的旧素材与 md5 已不存在）、`docs/M0-technical-verification.md`（M0 历史报告）与 `docs/assets/` 五张旧图（兔宝/草帽初版与六帧时代示意图）；README 文档清单、加角色说明与目录树同步，skin-manifest 去掉 v2 文档引用，dev-log 的 M0 链接一并移除。旧法（六帧整帧/变化区域补丁）与新交付模型冲突，留着会误导新增角色的做法。
+- 清理设计源目录（backgroundImage/wuwa-tappo，非 git，删除不可恢复）：删除 `xigerika/right-strike-brief/`（被判死的重画尝试与模板）、`xigerika/final-sourse/demo/`（小画布旧稿与变化范围标注）、`moning/final-design/` 三张变化范围手工标注、全部 `.DS_Store`；保留各角色原画（moning ×4、xigerika 高质量 ×6、app 图标）、配件原画与两张装配示意图、`design/` 草图与缺口圆盘背景源图（= `preview-disc.png`，逐字节一致）。
