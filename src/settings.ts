@@ -7,8 +7,10 @@ import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
 import { listAccessories } from "./accessories";
 import type { AccessoryEntry } from "./accessories";
-import { DEFAULT_SKIN_ID, listSkins } from "./skins";
-import type { SkinPack } from "./skins";
+import { DEFAULT_SKIN_ID, ensureUserSkinsLoaded, listSkins, registerUserSkin } from "./skins";
+import type { SkinPack, UserSkinPayload } from "./skins";
+import previewDiscUrl from "./assets/ui/preview-disc.png";
+import previewMaskUrl from "./assets/ui/preview-disc-inner.png";
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 if (import.meta.env.DEV) {
@@ -18,7 +20,7 @@ if (/Windows/.test(navigator.userAgent)) {
   document.documentElement.classList.add("is-windows");
 }
 const DEFAULT_SCALE = 0.4;
-const FALLBACK_VERSION = "0.2.2";
+const FALLBACK_VERSION = "0.3.0";
 // GitHub's unauthenticated API is rate-limited per IP; the raw manifest is CDN-served.
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/frankSoft365/Frank-Tappo/main/package.json";
@@ -53,7 +55,7 @@ type SettingsView = {
   taskbar_icon: boolean;
 };
 
-type PageId = "general" | "characters";
+type PageId = "general" | "characters" | "create";
 
 const inputs = Array.from(
   document.querySelectorAll<HTMLInputElement>('input[name="language"]'),
@@ -84,7 +86,16 @@ const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".tab"));
 const pages: Record<PageId, HTMLElement> = {
   general: document.querySelector<HTMLElement>("#page-general")!,
   characters: document.querySelector<HTMLElement>("#page-characters")!,
+  create: document.querySelector<HTMLElement>("#page-create")!,
 };
+const draftFileInput = document.querySelector<HTMLInputElement>("#draft-file")!;
+const draftSlots = Array.from(document.querySelectorAll<HTMLButtonElement>(".draft-slot"));
+const draftNameInput = document.querySelector<HTMLInputElement>("#draft-name")!;
+const createButton = document.querySelector<HTMLButtonElement>("#create-character")!;
+const createStatus = document.querySelector<HTMLElement>("#create-status")!;
+let activeDraftSlot: HTMLButtonElement | null = null;
+const draftFiles = new Map<string, File>();
+let creatingSkin = false;
 const characterList = document.querySelector<HTMLElement>("#character-list")!;
 const accessoryList = document.querySelector<HTMLElement>("#accessory-list")!;
 const accessoriesEmpty = document.querySelector<HTMLElement>("#accessories-empty")!;
@@ -93,6 +104,10 @@ const characterPreviewAccessory = document.querySelector<SVGImageElement>(
   "#character-preview-accessory",
 )!;
 const characterPreviewSvg = document.querySelector<SVGSVGElement>("#character-preview-svg")!;
+const previewDisc = document.querySelector<SVGImageElement>("#preview-disc")!;
+const previewMaskImage = document.querySelector<SVGImageElement>("#preview-mask-image")!;
+previewDisc.setAttribute("href", previewDiscUrl);
+previewMaskImage.setAttribute("href", previewMaskUrl);
 const menuItems = Array.from(document.querySelectorAll<HTMLButtonElement>(".menu-item"));
 const menuPages: Record<string, HTMLElement> = {
   characters: document.querySelector<HTMLElement>("#menu-page-characters")!,
@@ -122,7 +137,7 @@ let availableVersion = "";
 
 // Mirrors the character image geometry in settings.html: a 197-wide canvas drawn at
 // 246.64, against the pet's 300-unit reference width.
-const PREVIEW = { x: 26.68, y: 62.48, width: 246.64, height: 205.32 };
+const PREVIEW = { x: 26.68, y: 83.3, width: 246.64, height: 205.32 };
 const PREVIEW_REFERENCE = 300;
 const accessoryRatios = new Map<string, number>();
 
@@ -190,6 +205,12 @@ function characterName(pack: SkinPack, language: Language) {
   return en || zh || pack.id;
 }
 
+// User packs are cropped tight (a 54-wide canvas fills the same 300 units), so drawn
+// pixels get enlarged; keep those crisp. The built-in pack downscales and stays smooth.
+function isUpscaled(pack: SkinPack) {
+  return pack.manifest.display.width > pack.manifest.canvas.width;
+}
+
 // Mirrors applySkin's fallback order so the badge marks the pack the pet actually shows.
 function effectiveSkinId(skin: string) {
   const packs = listSkins();
@@ -238,7 +259,8 @@ function renderCharacters() {
   );
   const activePack = packs.find((pack) => pack.id === active) ?? packs[0];
   if (activePack) {
-    characterPreview.setAttribute("href", activePack.frames["up|open"]);
+    characterPreview.setAttribute("href", activePack.previewUrl);
+    characterPreview.style.imageRendering = isUpscaled(activePack) ? "pixelated" : "";
     characterPreviewSvg.setAttribute("aria-label", characterName(activePack, current.resolved));
   } else {
     characterPreview.removeAttribute("href");
@@ -254,8 +276,9 @@ function renderCharacters() {
 
       const art = document.createElement("img");
       art.className = "character-art";
-      art.src = pack.frames["up|open"];
+      art.src = pack.previewUrl;
       art.alt = "";
+      if (isUpscaled(pack)) art.style.imageRendering = "pixelated";
 
       const name = characterName(pack, current.resolved);
       const label = document.createElement("span");
@@ -637,6 +660,147 @@ for (const tab of tabs) {
   });
 }
 
+for (const slot of draftSlots) {
+  slot.addEventListener("click", () => {
+    activeDraftSlot = slot;
+    draftFileInput.value = "";
+    draftFileInput.click();
+  });
+}
+
+draftFileInput.addEventListener("change", () => {
+  const file = draftFileInput.files?.[0];
+  const slot = activeDraftSlot;
+  activeDraftSlot = null;
+  if (!file || !slot) return;
+  const art = slot.querySelector<HTMLImageElement>(".draft-art")!;
+  const fileLabel = slot.querySelector<HTMLElement>(".draft-file")!;
+  const previous = slot.dataset.objectUrl;
+  const url = URL.createObjectURL(file);
+  slot.dataset.objectUrl = url;
+  if (previous) URL.revokeObjectURL(previous);
+  draftFiles.set(slot.dataset.draft ?? "", file);
+  art.onload = () => {
+    if (slot.dataset.objectUrl !== url) return;
+    slot.dataset.loaded = "true";
+    fileLabel.textContent = `${file.name} · ${art.naturalWidth}×${art.naturalHeight}`;
+    updateCreateState();
+  };
+  art.onerror = () => {
+    if (slot.dataset.objectUrl !== url) return;
+    delete slot.dataset.loaded;
+    fileLabel.textContent = translate(current.resolved, "settings.create.err.notPng");
+    updateCreateState();
+  };
+  art.src = url;
+});
+
+draftNameInput.addEventListener("input", updateCreateState);
+createButton.addEventListener("click", () => void createCharacter());
+
+const DRAFT_FILENAMES: Record<string, string> = {
+  default: "default.png",
+  "body-open": "default-without-body.png",
+  "body-closed": "close-eyes-without-body.png",
+  rise: "rise.png",
+  "left-hand": "left-hand.png",
+  "right-hand": "right-hand.png",
+};
+
+// Rust 侧错误码 → 文案；`:后面是给控制台看的细节，界面上不展开。
+const CREATE_ERROR_KEYS: Record<string, string> = {
+  invalid_name: "settings.create.err.name",
+  not_png: "settings.create.err.notPng",
+  interlaced: "settings.create.err.notPng",
+  canvas_mismatch: "settings.create.err.canvas",
+  empty_layer: "settings.create.err.empty",
+  same_eyes: "settings.create.err.eyes",
+  missing_draft: "settings.create.err.missing",
+  unknown_slot: "settings.create.err.missing",
+  duplicate_slot: "settings.create.err.missing",
+  too_large: "settings.create.err.large",
+};
+
+function updateCreateState() {
+  const allLoaded = draftSlots.every((slot) => slot.dataset.loaded === "true");
+  const named = draftNameInput.value.trim().length > 0;
+  createButton.disabled = creatingSkin || !allLoaded || !named;
+}
+
+// 程序写入的状态文案要脱离 [data-i18n]，否则下一次 render() 会把它冲回默认提示。
+function setCreateStatus(state: "note" | "busy" | "error", text?: string) {
+  if (state === "note") {
+    createStatus.dataset.i18n = "settings.create.note";
+    createStatus.textContent = translate(current.resolved, "settings.create.note");
+    delete createStatus.dataset.state;
+    return;
+  }
+  delete createStatus.dataset.i18n;
+  createStatus.dataset.state = state;
+  createStatus.textContent = text ?? "";
+}
+
+function resetCreateForm() {
+  draftFiles.clear();
+  for (const slot of draftSlots) {
+    const previous = slot.dataset.objectUrl;
+    if (previous) URL.revokeObjectURL(previous);
+    delete slot.dataset.objectUrl;
+    delete slot.dataset.loaded;
+    const art = slot.querySelector<HTMLImageElement>(".draft-art")!;
+    art.removeAttribute("src");
+    const fileLabel = slot.querySelector<HTMLElement>(".draft-file")!;
+    fileLabel.textContent = DRAFT_FILENAMES[slot.dataset.draft ?? ""] ?? "";
+  }
+  draftNameInput.value = "";
+  setCreateStatus("note");
+  updateCreateState();
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index]);
+  }
+  return btoa(binary);
+}
+
+async function createCharacter() {
+  if (!isTauri || creatingSkin) return;
+  const name = draftNameInput.value.trim();
+  const drafts = draftSlots.map((slot) => ({
+    slot: slot.dataset.draft ?? "",
+    file: draftFiles.get(slot.dataset.draft ?? ""),
+  }));
+  if (!name || drafts.some(({ file }) => !file)) return;
+  creatingSkin = true;
+  updateCreateState();
+  setCreateStatus("busy", translate(current.resolved, "settings.create.reading"));
+  try {
+    const payloads = await Promise.all(
+      drafts.map(async ({ slot, file }) => ({
+        slot,
+        data: bytesToBase64(new Uint8Array(await file!.arrayBuffer())),
+      })),
+    );
+    const payload = await invoke<UserSkinPayload>("create_user_skin", { name, drafts: payloads });
+    const pack = registerUserSkin(payload);
+    if (!pack) throw new Error("invalid_user_skin");
+    const view = await invoke<SettingsView>("set_skin", { skin: pack.id });
+    render(view);
+    resetCreateForm();
+    switchPage("characters");
+  } catch (error) {
+    console.warn("failed to create skin", error);
+    const code = String(error).split(":")[0];
+    const key = CREATE_ERROR_KEYS[code] ?? "settings.create.err.generic";
+    setCreateStatus("error", translate(current.resolved, key));
+  } finally {
+    creatingSkin = false;
+    updateCreateState();
+  }
+}
+
 for (const item of menuItems) {
   item.addEventListener("click", () => switchMenu(item.dataset.menu ?? "characters"));
   item.addEventListener("keydown", (event) => {
@@ -789,6 +953,7 @@ async function init() {
     render({ ...current, language: "system", resolved: resolveLanguage("system") });
     return;
   }
+  await ensureUserSkinsLoaded();
   try {
     render(await invoke<SettingsView>("get_settings"));
   } catch (error) {
@@ -798,7 +963,7 @@ async function init() {
   await listen<SettingsView>("settings:changed", (event) => render(event.payload));
   await listen<string>("settings:navigate", (event) => {
     const page = event.payload;
-    if (page === "general" || page === "characters") switchPage(page);
+    if (page === "general" || page === "characters" || page === "create") switchPage(page);
   });
   void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
     if (focused) {

@@ -1,6 +1,7 @@
 mod input;
 mod permissions;
 mod settings;
+mod user_skins;
 #[cfg(any(target_os = "windows", test))]
 mod windows_pet;
 
@@ -15,6 +16,7 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition,
     PhysicalRect, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
+use user_skins::{create_user_skin, list_user_skins};
 
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -1668,6 +1670,8 @@ pub fn run() {
             get_settings,
             get_pet_canvas_scale,
             get_windows_pet_canvas,
+            create_user_skin,
+            list_user_skins,
             set_language,
             set_skin,
             set_accessory,

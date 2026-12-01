@@ -33,6 +33,25 @@
           </button>
           <button
             class="tab"
+            id="tab-create"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="page-create"
+            data-page="create"
+            tabindex="-1"
+          >
+            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25Z" fill="currentColor" />
+              <path
+                d="M20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"
+                fill="currentColor"
+              />
+            </svg>
+            <span data-i18n="settings.tab.create">创作</span>
+          </button>
+          <button
+            class="tab"
             id="tab-general"
             type="button"
             role="tab"
@@ -251,22 +270,42 @@
             <div class="character-preview">
               <svg id="character-preview-svg" viewBox="0 0 300 300" role="img" aria-label="">
                 <defs>
-                  <clipPath id="character-preview-clip">
-                    <path d="M43.3 249.65A146 146 0 1 1 256.7 249.65A18 18 0 0 1 240.72 255.14A500 430.35 0 0 0 59.28 255.14A18 18 0 0 1 43.3 249.65Z" />
-                  </clipPath>
+                  <!-- The plate PNG doubles as the silhouette mask, pre-eroded by 3px so the rim stays on top of the art. -->
+                  <mask
+                    id="character-preview-mask"
+                    maskUnits="userSpaceOnUse"
+                    x="0"
+                    y="0"
+                    width="300"
+                    height="300"
+                    style="mask-type: alpha"
+                  >
+                    <image
+                      id="preview-mask-image"
+                      x="2"
+                      y="2"
+                      width="296"
+                      height="263.45"
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  </mask>
                 </defs>
-                <path
-                  class="preview-disc"
-                  d="M43.3 249.65A146 146 0 1 1 256.7 249.65A18 18 0 0 1 240.72 255.14A500 430.35 0 0 0 59.28 255.14A18 18 0 0 1 43.3 249.65Z"
-                  vector-effect="non-scaling-stroke"
+                <!-- Designer-supplied notch disc; src/settings.ts sets the bundle URL. -->
+                <image
+                  id="preview-disc"
+                  x="2"
+                  y="2"
+                  width="296"
+                  height="263.45"
+                  preserveAspectRatio="xMidYMid meet"
                 />
                 <image
                   id="character-preview"
                   x="26.68"
-                  y="62.48"
+                  y="83.3"
                   width="246.64"
                   height="205.32"
-                  clip-path="url(#character-preview-clip)"
+                  mask="url(#character-preview-mask)"
                 />
                 <image
                   id="character-preview-accessory"
@@ -274,7 +313,7 @@
                   y="0"
                   width="0"
                   height="0"
-                  clip-path="url(#character-preview-clip)"
+                  mask="url(#character-preview-mask)"
                   aria-hidden="true"
                   hidden
                 />
@@ -335,6 +374,165 @@
                 配件列表暂无
               </p>
             </div>
+          </section>
+
+          <section class="page" id="page-create" role="tabpanel" aria-labelledby="tab-create" hidden>
+            <div class="card create-intro">
+              <h2 data-i18n="settings.create.title">导入设计稿</h2>
+              <p class="create-lead" data-i18n="settings.create.lead">
+                导入 6 张同一画布、背景全透明的像素稿：完整成品、主体（睁眼 / 闭眼）、常态手臂、左 / 右手拍击件。配件暂不参与创作。
+              </p>
+            </div>
+
+            <div class="draft-grid">
+              <button class="draft-slot" type="button" data-draft="default">
+                <span class="draft-drop">
+                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M8 3.2v9.6M3.2 8h9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
+                  <img class="draft-art" alt="" />
+                </span>
+                <span class="draft-label">
+                  <span class="draft-name" data-i18n="settings.create.slotDefault">完整成品</span>
+                  <span class="draft-file">default.png</span>
+                </span>
+              </button>
+
+              <button class="draft-slot" type="button" data-draft="body-open">
+                <span class="draft-drop">
+                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M8 3.2v9.6M3.2 8h9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
+                  <img class="draft-art" alt="" />
+                </span>
+                <span class="draft-label">
+                  <span class="draft-name" data-i18n="settings.create.slotBodyOpen">主体 · 睁眼</span>
+                  <span class="draft-file">default-without-body.png</span>
+                </span>
+              </button>
+
+              <button class="draft-slot" type="button" data-draft="body-closed">
+                <span class="draft-drop">
+                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M8 3.2v9.6M3.2 8h9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
+                  <img class="draft-art" alt="" />
+                </span>
+                <span class="draft-label">
+                  <span class="draft-name" data-i18n="settings.create.slotBodyClosed">主体 · 闭眼</span>
+                  <span class="draft-file">close-eyes-without-body.png</span>
+                </span>
+              </button>
+
+              <button class="draft-slot" type="button" data-draft="rise">
+                <span class="draft-drop">
+                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M8 3.2v9.6M3.2 8h9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
+                  <img class="draft-art" alt="" />
+                </span>
+                <span class="draft-label">
+                  <span class="draft-name" data-i18n="settings.create.slotRise">常态手臂</span>
+                  <span class="draft-file">rise.png</span>
+                </span>
+              </button>
+
+              <button class="draft-slot" type="button" data-draft="left-hand">
+                <span class="draft-drop">
+                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M8 3.2v9.6M3.2 8h9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
+                  <img class="draft-art" alt="" />
+                </span>
+                <span class="draft-label">
+                  <span class="draft-name" data-i18n="settings.create.slotLeft">左手拍击</span>
+                  <span class="draft-file">left-hand.png</span>
+                </span>
+              </button>
+
+              <button class="draft-slot" type="button" data-draft="right-hand">
+                <span class="draft-drop">
+                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M8 3.2v9.6M3.2 8h9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
+                  <img class="draft-art" alt="" />
+                </span>
+                <span class="draft-label">
+                  <span class="draft-name" data-i18n="settings.create.slotRight">右手拍击</span>
+                  <span class="draft-file">right-hand.png</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="create-actions">
+              <div class="create-fields">
+                <input
+                  id="draft-name"
+                  class="create-name"
+                  type="text"
+                  maxlength="40"
+                  autocomplete="off"
+                  spellcheck="false"
+                  data-i18n-placeholder="settings.create.nameHint"
+                />
+                <p class="note" id="create-status" data-i18n="settings.create.note">
+                  六张稿须同尺寸、同画布；创建后自动切换新角色。
+                </p>
+              </div>
+              <button
+                id="create-character"
+                class="create-button"
+                type="button"
+                disabled
+                data-i18n="settings.create.submit"
+              >
+                创建角色
+              </button>
+            </div>
+
+            <input id="draft-file" type="file" accept="image/png" hidden />
           </section>
         </div>
       </main>
