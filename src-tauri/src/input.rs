@@ -1,4 +1,6 @@
-// macOS uses a listen-only CGEventTap to avoid rdev's key-to-text conversion.
+// Input capture per platform: macOS listens through a CGEventTap (rdev would do
+// key-to-text conversion); Windows uses a raw input sink window so games and
+// elevated windows still report presses where low-level hooks are dropped.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -167,7 +169,10 @@ pub fn init_counter(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
 #[tauri::command]
 pub fn get_input_count(app: AppHandle) -> String {
-    app.state::<Arc<Counter>>().total().to_string()
+    // The page can invoke this before setup finishes registering the counter.
+    app.try_state::<Arc<Counter>>()
+        .map(|counter| counter.total().to_string())
+        .unwrap_or_else(|| String::from("0"))
 }
 
 pub fn shutdown_counter(app: &AppHandle) {
@@ -642,45 +647,295 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+// A hidden message window registers a raw input sink (RIDEV_INPUTSINK) for
+// mouse and keyboard. Unlike the previous low-level hooks this is a passive
+// per-session registration: it survives games, elevated windows and anti-cheat
+// hook chains, and Windows cannot time it out.
+#[cfg(target_os = "windows")]
 mod platform {
     use std::collections::HashSet;
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::ptr;
 
-    use rdev::EventType;
     use tauri::AppHandle;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Input::{
+        GetRawInputData, RAWKEYBOARD, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
+        RIDEV_INPUTSINK, RIM_TYPEKEYBOARD, RIM_TYPEMOUSE, RegisterRawInputDevices,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DispatchMessageW, GWLP_USERDATA,
+        GetMessageW, GetWindowLongPtrW, MSG, RegisterClassExW, SetWindowLongPtrW, WM_INPUT,
+        WM_NCCREATE, WNDCLASSEXW,
+    };
 
     use super::emit_activity;
+
+    const RI_KEY_BREAK: u16 = 0x01;
+    const RI_KEY_E0: u16 = 0x02;
+    const RI_KEY_E1: u16 = 0x04;
+    // (down bit, up bit, button id) per physical mouse button; wheel bits are left out.
+    const RI_MOUSE_BUTTONS: [(u16, u16, u8); 5] = [
+        (0x0001, 0x0002, 1),
+        (0x0004, 0x0008, 2),
+        (0x0010, 0x0020, 3),
+        (0x0040, 0x0080, 4),
+        (0x0100, 0x0200, 5),
+    ];
+
+    #[derive(Default)]
+    struct PressState {
+        keys: HashSet<u32>,
+        buttons: HashSet<u8>,
+    }
+
+    impl PressState {
+        fn keyboard(&mut self, vkey: u16, make_code: u16, flags: u16) -> u32 {
+            // 0xFF is a synthesised event Windows could not map to a physical key.
+            if vkey == 0xFF {
+                return 0;
+            }
+            // Scan code plus E0/E1 keeps left/right and keypad variants distinct.
+            let key = u32::from(make_code) | (u32::from(flags & (RI_KEY_E0 | RI_KEY_E1)) << 16);
+            if flags & RI_KEY_BREAK != 0 {
+                self.keys.remove(&key);
+                0
+            } else {
+                u32::from(self.keys.insert(key))
+            }
+        }
+
+        fn mouse(&mut self, button_flags: u16) -> u32 {
+            let mut presses = 0;
+            for (down, up, button) in RI_MOUSE_BUTTONS {
+                if button_flags & down != 0 && self.buttons.insert(button) {
+                    presses += 1;
+                }
+                if button_flags & up != 0 {
+                    self.buttons.remove(&button);
+                }
+            }
+            presses
+        }
+    }
+
+    struct Sink {
+        app: AppHandle,
+        presses: PressState,
+    }
+
+    fn wide(name: &str) -> Vec<u16> {
+        name.encode_utf16().chain(std::iter::once(0)).collect()
+    }
 
     pub fn spawn(app: AppHandle) {
         let _ = std::thread::Builder::new()
             .name("global-input".into())
-            .spawn(move || {
-                let mut held_keys = HashSet::new();
-                let mut held_buttons = HashSet::new();
-                let result = rdev::listen(move |event| match event.event_type {
-                    EventType::KeyPress(key) => {
-                        if held_keys.insert(key) {
-                            emit_activity(&app);
-                        }
-                    }
-                    EventType::KeyRelease(key) => {
-                        held_keys.remove(&key);
-                    }
-                    EventType::ButtonPress(button) => {
-                        if held_buttons.insert(button) {
-                            emit_activity(&app);
-                        }
-                    }
-                    EventType::ButtonRelease(button) => {
-                        held_buttons.remove(&button);
-                    }
-                    _ => {}
-                });
-
-                if let Err(error) = result {
-                    crate::log_line(&format!("[input] global listener stopped: {error:?}"));
+            .spawn(move || unsafe {
+                let class_name = wide("FrankTappoRawInput");
+                let instance = GetModuleHandleW(ptr::null());
+                let class = WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    style: 0,
+                    lpfnWndProc: Some(window_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: instance,
+                    hIcon: ptr::null_mut(),
+                    hCursor: ptr::null_mut(),
+                    hbrBackground: ptr::null_mut(),
+                    lpszMenuName: ptr::null(),
+                    lpszClassName: class_name.as_ptr(),
+                    hIconSm: ptr::null_mut(),
+                };
+                if RegisterClassExW(&class) == 0 {
+                    crate::log_line(&format!(
+                        "[input] raw input class registration failed: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                    return;
+                }
+                let sink = Box::into_raw(Box::new(Sink {
+                    app,
+                    presses: PressState::default(),
+                }));
+                let hwnd = CreateWindowExW(
+                    0,
+                    class_name.as_ptr(),
+                    class_name.as_ptr(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    instance,
+                    sink as *const c_void,
+                );
+                if hwnd.is_null() {
+                    crate::log_line(&format!(
+                        "[input] raw input sink window creation failed: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                    return;
+                }
+                let devices = [
+                    RAWINPUTDEVICE {
+                        usUsagePage: 0x01,
+                        usUsage: 0x02,
+                        dwFlags: RIDEV_INPUTSINK,
+                        hwndTarget: hwnd,
+                    },
+                    RAWINPUTDEVICE {
+                        usUsagePage: 0x01,
+                        usUsage: 0x06,
+                        dwFlags: RIDEV_INPUTSINK,
+                        hwndTarget: hwnd,
+                    },
+                ];
+                if RegisterRawInputDevices(
+                    devices.as_ptr(),
+                    devices.len() as u32,
+                    size_of::<RAWINPUTDEVICE>() as u32,
+                ) == 0
+                {
+                    crate::log_line(&format!(
+                        "[input] raw input registration failed: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                    return;
+                }
+                crate::log_line("[input] raw input sink listening (mouse + keyboard)");
+                let mut message: MSG = std::mem::zeroed();
+                while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
+                    DispatchMessageW(&message);
                 }
             });
+    }
+
+    unsafe extern "system" fn window_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        unsafe {
+            if msg == WM_NCCREATE {
+                let create = &*(lparam as *const CREATESTRUCTW);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, create.lpCreateParams as isize);
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            if msg == WM_INPUT {
+                let sink = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Sink;
+                if !sink.is_null() {
+                    let mut raw: RAWINPUT = std::mem::zeroed();
+                    let mut size = size_of::<RAWINPUT>() as u32;
+                    let copied = GetRawInputData(
+                        lparam as *mut c_void,
+                        RID_INPUT,
+                        (&mut raw as *mut RAWINPUT).cast(),
+                        &mut size,
+                        size_of::<RAWINPUTHEADER>() as u32,
+                    );
+                    if copied != u32::MAX {
+                        let sink = &mut *sink;
+                        let presses = match raw.header.dwType {
+                            RIM_TYPEKEYBOARD => {
+                                let keyboard: RAWKEYBOARD = raw.data.keyboard;
+                                sink.presses
+                                    .keyboard(keyboard.VKey, keyboard.MakeCode, keyboard.Flags)
+                            }
+                            RIM_TYPEMOUSE => {
+                                let mouse = raw.data.mouse;
+                                sink.presses.mouse(mouse.Anonymous.Anonymous.usButtonFlags)
+                            }
+                            _ => 0,
+                        };
+                        for _ in 0..presses {
+                            emit_activity(&sink.app);
+                        }
+                    }
+                }
+                // DefWindowProc is what releases the raw input buffer.
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn key_holds_count_once_and_repeats_are_ignored() {
+            let mut state = PressState::default();
+            assert_eq!(state.keyboard(0x57, 0x11, 0), 1);
+            for _ in 0..50 {
+                assert_eq!(state.keyboard(0x57, 0x11, 0), 0);
+            }
+            assert_eq!(state.keyboard(0x57, 0x11, RI_KEY_BREAK), 0);
+            assert_eq!(state.keyboard(0x57, 0x11, 0), 1);
+        }
+
+        #[test]
+        fn enter_and_numpad_enter_are_distinct_keys() {
+            let mut state = PressState::default();
+            assert_eq!(state.keyboard(0x0D, 0x1C, 0), 1);
+            assert_eq!(state.keyboard(0x0D, 0x1C, RI_KEY_E0), 1);
+            assert_eq!(state.keyboard(0x0D, 0x1C, RI_KEY_E0 | RI_KEY_BREAK), 0);
+            assert_eq!(state.keyboard(0x0D, 0x1C, 0), 0);
+            assert_eq!(state.keyboard(0x0D, 0x1C, RI_KEY_BREAK), 0);
+        }
+
+        #[test]
+        fn phantom_key_is_ignored() {
+            let mut state = PressState::default();
+            assert_eq!(state.keyboard(0xFF, 0x00, 0), 0);
+            assert_eq!(state.keyboard(0xFF, 0x00, RI_KEY_BREAK), 0);
+            assert!(state.keys.is_empty());
+        }
+
+        #[test]
+        fn mouse_buttons_count_once_per_press_and_release_independently() {
+            const LEFT_DOWN: u16 = 0x0001;
+            const LEFT_UP: u16 = 0x0002;
+            const RIGHT_DOWN: u16 = 0x0004;
+            const RIGHT_UP: u16 = 0x0008;
+            const MIDDLE_DOWN: u16 = 0x0010;
+            const MIDDLE_UP: u16 = 0x0020;
+            const X1_DOWN: u16 = 0x0040;
+            const X1_UP: u16 = 0x0080;
+            const X2_DOWN: u16 = 0x0100;
+            const X2_UP: u16 = 0x0200;
+            let mut state = PressState::default();
+            assert_eq!(state.mouse(LEFT_DOWN), 1);
+            assert_eq!(state.mouse(LEFT_DOWN), 0);
+            assert_eq!(state.mouse(LEFT_UP), 0);
+            assert_eq!(state.mouse(LEFT_DOWN), 1);
+            // One packet can report several new buttons plus an already-held one.
+            assert_eq!(state.mouse(RIGHT_DOWN | X1_DOWN | LEFT_DOWN), 2);
+            assert_eq!(state.mouse(RIGHT_UP), 0);
+            assert_eq!(state.mouse(RIGHT_DOWN), 1);
+            assert_eq!(state.mouse(MIDDLE_DOWN | X2_DOWN), 2);
+            assert_eq!(state.mouse(MIDDLE_UP | X2_UP | X1_UP | LEFT_UP | RIGHT_UP), 0);
+            assert!(state.buttons.is_empty());
+        }
+
+        #[test]
+        fn wheel_and_motion_packets_do_not_count_or_disturb_holds() {
+            const LEFT_DOWN: u16 = 0x0001;
+            let mut state = PressState::default();
+            assert_eq!(state.mouse(LEFT_DOWN), 1);
+            assert_eq!(state.mouse(0x0400), 0); // vertical wheel
+            assert_eq!(state.mouse(0x0800), 0); // horizontal wheel
+            assert_eq!(state.mouse(0), 0); // pure motion
+            assert_eq!(state.mouse(LEFT_DOWN), 0); // still held
+            assert!(state.buttons.contains(&1));
+        }
     }
 }
 

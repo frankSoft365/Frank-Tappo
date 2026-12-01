@@ -877,7 +877,6 @@ const LICENSES: ReadonlyArray<readonly [string, string]> = [
   ["serde_json", "(MIT OR Apache-2.0)"],
   ["sys-locale", "(MIT OR Apache-2.0)"],
   ["gilrs", "(Apache-2.0 OR MIT)"],
-  ["rdev", "MIT"],
   ["objc2-app-kit", "(Zlib OR Apache-2.0 OR MIT)"],
   ["objc2-core-graphics", "(Zlib OR Apache-2.0 OR MIT)"],
   ["objc2-foundation", "MIT"],

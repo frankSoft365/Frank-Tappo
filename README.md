@@ -6,7 +6,7 @@
 
 ![西格莉卡](./src/assets/skins/xigerika/default.png)
 
-- 状态：**0.3.0**（2026-11-30）；重构角色形象动态实现，统一角色资产模型——xigerika 升级为分层（format 1）资产，角色列表仅保留 xigerika、配件列表清空（切换与装配的装载管线保留）；Windows 11 覆盖层方案实机验证完成（拖拽、遮挡、日志、不抢前台），Windows x64 安装包已发布（0.2.3），macOS Apple Silicon 已打包至 0.2.2
+- 状态：**0.3.0**（2026-12-01）；重构角色形象动态实现，统一角色资产模型——xigerika 升级为分层（format 1）资产，角色列表仅保留 xigerika、配件列表清空（切换与装配的装载管线保留）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），Windows x64 安装包发布至 0.2.6，macOS Apple Silicon 发布 0.3.0 测试版
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
@@ -19,14 +19,37 @@
 ## 0.2.3 更新
 
 - Windows：覆盖层实现实机验证基本完成——桌宠不再影响被遮挡应用（Qoder 等）的渲染，点击不抢前台；「更多」窗口在前台时桌宠也能正常拖动；「查看日志」按钮可用；运行日志带时间戳写入本地日志文件（含会话环境与失败诊断）。
-- 本版新增 Windows x64 安装包：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），见 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3)；macOS 继续使用下方 0.2.2 DMG。
+- 本版新增 Windows x64 安装包：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），见 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3)；macOS 请使用 0.2.6 DMG（macOS 行为与本版一致）。
 
-## 0.2.2 试用与打包
+## 0.2.4 更新
+
+- Windows：新增「游戏内计数」开关（设置页，默认关闭）。开启后首次需在 UAC 中授权一次创建登录计划任务；之后每次启动都会经由该任务静默以管理员权限运行（与 Wuwa Tappo 相同），从而统计运行在管理员权限下的游戏与启动器窗口里的点击。取消授权不会改动任何设置；关闭开关会删除该计划任务。
+- Windows：全局键鼠监听从低级钩子换成 Raw Input 隐藏接收窗。低级钩子在管理员权限窗口上会被 UIPI 过滤（这正是此前游戏里不计数的根因）；Raw Input sink 在普通与提权实例中都能收到完整输入，长按去重、左右键独立计数的行为不变。
+- 本版安装包：`Frank.Tappo_0.2.4_x64-setup.exe`（NSIS，1,945,497 字节，SHA-256 `05f94ffdd39a77ed383d18ceb2542e5c4f1d289059c14ee430bf3cce4fde01b2`），见 [Release v0.2.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.4)。
+
+## 0.2.5 更新
+
+- Windows：桌宠的绘制位置改由页面自己上报的像素比例（`window.devicePixelRatio`）决定。开启系统「文本缩放」（本机 140%）时，WebView2 会把文本缩放乘进页面栅格化比例，旧版本按显示缩放换算裁剪区，导致角色被画到裁剪区之外——屏幕上找不到桌宠，但它仍在计数。0.2.1~0.2.4 在文本缩放 ≠100% 的机器上都有此问题，0.2.5 起修复。
+- Windows：「隐藏桌宠」不再撤掉任务栏图标。此前隐藏走 `ShowWindow(SW_HIDE)`，会清掉窗口的可见标志、shell 随之收起任务栏按钮；现在隐藏改为把裁剪区置空（既不绘制也不接收点击），窗口保持可见，任务栏图标常驻。代价是隐藏后窗口仍出现在任务栏与 Alt+Tab 列表里，缩略图为空白。
+- Windows：全窗口计数改为默认行为，删除设置页的「游戏内计数」开关。静默提权（计划任务）在建窗之前完成，任何权限级别的前台窗口里的点击开箱即统计；首次仍需在一次 UAC 中授权创建计划任务，取消授权则本次以普通权限运行并在下次启动自动重试。
+- Windows：启动日志顺序改为反映真实执行顺序（转交 → WebView2 参数 → 会话横幅 → 权限 → 输入监听）。
+- 本版安装包：`Frank.Tappo_0.2.5_x64-setup.exe`（NSIS，1,944,563 字节，SHA-256 `eb8fa54285b99288fe60c855335e9b7dc4b6da2c8e91f1402a108385a394fe66`），见 [Release v0.2.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.5)。
+- 已知限制：升级或移动安装位置后，计划任务仍指向旧 exe 路径，重启一次应用即可自动重建；桌宠的物理尺寸现在随文本缩放变化，设置里的「大小」滑杆含义是 CSS 尺寸而非屏幕尺寸。
+- 已知问题（0.2.5）：点「隐藏桌宠」再点「显示桌宠」后，整个应用无响应（页面不再更新，只能结束进程；独立线程的计数仍在累加，所以气泡数字会滞后）。原因是 unhide 时主线程重复锁同一个几何互斥量而自锁，托盘菜单走的是同一条路径，因此设置页和托盘都会触发。**已在 0.2.6 修复，0.2.5 用户建议直接升级。**
+
+## 0.2.6 更新
+
+- Windows：修复「隐藏桌宠 → 显示桌宠」往返后整个应用无响应（0.2.5 引入）。显示时 `set_pet_hidden_state` 还持着 canvas 锁，就去调用同样要拿这把锁的 `commit_overlay_canvas`；标准库 Mutex 不可重入，于是主线程每次显示都把自己锁死——设置页开关和托盘菜单走同一条路径，两边都能触发。计数跑在独立线程，所以现象是「气泡数字还在涨、页面彻底不动」，只能结束进程。现在改为先把几何拷出、锁在语句结束即释放，再提交 canvas。
+- macOS：补齐 macOS（Apple Silicon）DMG，行为与 0.2.3 一致（0.2.4–0.2.6 的改动全部位于 Windows 专属路径）；Apple Development 签名、未公证，首次安装需在「输入监控」中授权后重启应用。
+- 本版安装包：Windows `Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`）；macOS `Frank.Tappo_0.2.6_aarch64.dmg`（4,741,553 字节，SHA-256 `5697b2b5a301aea20ad1184fe63af88ad4b3e0495cec20dedb3bf1c99dbeb785`）。见 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)。
+- 除该回归修复外，0.2.6 与 0.2.5 功能一致；文本缩放几何、隐藏保留任务栏图标、默认全窗口计数等改动均沿用 0.2.5。
+
+## 安装包与试用
 
 ### Apple Silicon Mac
 
-- 安装包：`src-tauri/target/release/bundle/dmg/Frank Tappo_0.2.2_aarch64.dmg`（4,721,772 字节，SHA-256 `ad07df8c5b85e44dad5ea6e4aee4fa776499d863062796e098eddc606cf6a49a`），仅适用于M系列芯片Mac。
-- GitHub Release：[v0.2.2](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.2)（DMG 资产同名）。
+- 安装包（0.2.6）：`Frank.Tappo_0.2.6_aarch64.dmg`（4,741,553 字节，SHA-256 `5697b2b5a301aea20ad1184fe63af88ad4b3e0495cec20dedb3bf1c99dbeb785`），仅适用于 M 系列芯片 Mac。
+- GitHub Release：[v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)（DMG/EXE 资产同名，下载显示时空格会被规范成点号）。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
@@ -34,7 +57,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.2.3）：`Frank.Tappo_0.2.3_x64-setup.exe`（NSIS，1,934,429 字节，SHA-256 `9ef5252fd7dab3f204be797450510a60b783dc9252e6362a81c01165d12b4086`），从 [Release v0.2.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.3) 下载；GitHub 展示资产名时会把空格规范成点号。
+- 安装包（0.2.6）：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），从 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.2.6。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
@@ -81,7 +104,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 - 控制栏显示累计总数与汉堡按钮，按钮无悬停变色；点汉堡开/关「更多」窗口，首次启动默认落在「角色」页，关掉后再打开继承上次所在页；托盘「设置…」「角色…」分别直达对应页。
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 设置」，顶栏可拖动。
 - 角色页：当前角色预览（底部缺口圆盘背景，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承（0.3.0 起配件列表清空，页面显示「配件列表暂无」）。
-- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
+- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、在任务栏显示图标（仅 Windows）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
 
@@ -105,7 +128,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 | --- | --- |
 | 外壳 | Tauri 2（Rust） |
 | 前端 | TypeScript + Vite（无框架） |
-| 全局输入 | 自建 CGEventTap（macOS）/ [rdev](https://crates.io/crates/rdev)（Windows）监听键鼠；gilrs 监听手柄（macOS IOHID / Windows XInput） |
+| 全局输入 | 自建 CGEventTap（macOS）/ Raw Input 隐藏接收窗（Windows）监听键鼠；gilrs 监听手柄（macOS IOHID / Windows XInput） |
 | 角色显示 | 皮肤包透明 PNG：整帧六帧（format 0）或分层图层（format 1），按 `#stage[data-hand][data-eyes]` 组合可见性、等比缩放 |
 | 设置界面 | 独立 `settings.html`（880×640 透明 WebView，启动时预创建隐藏） |
 
@@ -153,6 +176,8 @@ PRD.md                     产品需求文档
 
 - macOS 安装包为 Apple Development 开发签名、未公证；Intel Mac 未构建验证。
 - Windows 安装包未做分发签名（可能出现 SmartScreen 提示）；手柄支持仍需真机验收。
+- Windows 全窗口计数依赖登录计划任务静默提权：首次启动需在一次 UAC 中授权创建该任务，之后每次启动自动以管理员权限静默接管；计划任务对当前用户可见、可随时删除。取消授权则本次以普通权限运行（管理员权限窗口里的点击不计），下次启动自动重试。升级或移动安装位置后需重启一次应用以重建任务。
+- Windows 隐藏桌宠后，窗口仍出现在任务栏与 Alt+Tab 列表（缩略图为空白）：这是为保留任务栏图标而做的取舍。
 - 皮肤包 license TODO：xigerika 包剩 1 条 license fail（原画来源与再分发权限待确认），等素材归位与 manifest 三条口径拍板。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
