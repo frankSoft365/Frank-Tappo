@@ -323,6 +323,13 @@ pub fn apply_logon_trigger(enabled: bool) -> Result<(), String> {
 /// and a frame that returns there would be stripped from backtraces.
 #[inline(never)]
 pub fn handoff_before_windows() {
+    // Debug-only escape hatch for `tauri dev`: without it the dev binary rewrites
+    // the installed app's scheduled task to point at the debug exe.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("FRANK_TAPPO_DEV_NO_HANDOFF").is_some() {
+        crate::log_line("[elevation] handoff skipped (dev build)");
+        return;
+    }
     if is_elevated() {
         return;
     }

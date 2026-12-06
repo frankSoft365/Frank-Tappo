@@ -1284,13 +1284,16 @@ fn set_toggle_shortcut(
     // accelerator would silently drop the working binding without this.
     if let Err(error) = apply_toggle_shortcut(&app, &shortcut) {
         log_line(&format!("[shortcut] rejected \"{shortcut}\": {error}"));
-        if let Err(restore) = apply_toggle_shortcut(&app, &previous) {
+        let restore = apply_toggle_shortcut(&app, &previous);
+        SHORTCUT_UNAVAILABLE.store(restore.is_err(), Ordering::Relaxed);
+        if let Err(restore) = restore {
             log_line(&format!(
                 "[shortcut] failed to restore \"{previous}\": {restore}"
             ));
         }
         return Err(error);
     }
+    SHORTCUT_UNAVAILABLE.store(false, Ordering::Relaxed);
     let saved = {
         let state = app.state::<SettingsState>();
         let mut guard = state.0.lock().unwrap();
@@ -1303,7 +1306,9 @@ fn set_toggle_shortcut(
             Ok(view)
         }
         Err(error) => {
-            if let Err(restore) = apply_toggle_shortcut(&app, &previous) {
+            let restore = apply_toggle_shortcut(&app, &previous);
+            SHORTCUT_UNAVAILABLE.store(restore.is_err(), Ordering::Relaxed);
+            if let Err(restore) = restore {
                 log_line(&format!(
                     "[shortcut] failed to restore \"{previous}\": {restore}"
                 ));
@@ -1311,6 +1316,14 @@ fn set_toggle_shortcut(
             Err(error)
         }
     }
+}
+
+/// False when the accelerator saved in settings failed to register at startup;
+/// the settings page turns that into a visible warning instead of a binding
+/// that silently never fires.
+#[tauri::command]
+fn toggle_shortcut_available() -> bool {
+    !SHORTCUT_UNAVAILABLE.load(Ordering::Relaxed)
 }
 
 #[tauri::command]
@@ -1476,6 +1489,12 @@ static LOG_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 static LOG_PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 #[cfg(target_os = "windows")]
 static WEBVIEW_DSF: AtomicU64 = AtomicU64::new(0);
+
+/// True while the saved toggle accelerator could not be registered (almost
+/// always because another program already owns the key). The settings page
+/// reads this through `toggle_shortcut_available` and shows a persistent
+/// notice: a binding that silently does nothing is worse than no binding.
+static SHORTCUT_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 /// The overlay page's real device pixel ratio, reported by the page itself.
 #[cfg(target_os = "windows")]
 static PAGE_DPR: AtomicU64 = AtomicU64::new(0);
@@ -1705,12 +1724,46 @@ fn ensure_webview_scale_factor_arg() {
 
 
 
+/// The fixed 880x640 panel was tuned on a 14-inch Mac; on a 16-inch Windows
+/// display with 150% scaling it covers barely half the screen. Start at a
+/// fraction of the monitor work area instead, with clamps for tiny screens.
+fn settings_size_for_work_area(work_w: f64, work_h: f64) -> (f64, f64) {
+    let width = (work_w * 0.62)
+        .clamp(860.0, 1200.0)
+        .min((work_w - 32.0).max(480.0));
+    let height = (work_h * 0.74)
+        .clamp(600.0, 840.0)
+        .min((work_h - 32.0).max(360.0));
+    (width.round(), height.round())
+}
+
+fn settings_initial_size(app: &AppHandle) -> LogicalSize<f64> {
+    const FALLBACK: (f64, f64) = (880.0, 640.0);
+    let monitor = match app.primary_monitor() {
+        Ok(Some(monitor)) => monitor,
+        _ => return LogicalSize::new(FALLBACK.0, FALLBACK.1),
+    };
+    let scale = monitor.scale_factor();
+    if !scale.is_finite() || scale <= 0.0 {
+        return LogicalSize::new(FALLBACK.0, FALLBACK.1);
+    }
+    let work = monitor.work_area().size;
+    let work_w = work.width as f64 / scale;
+    let work_h = work.height as f64 / scale;
+    if !work_w.is_finite() || !work_h.is_finite() || work_w <= 0.0 || work_h <= 0.0 {
+        return LogicalSize::new(FALLBACK.0, FALLBACK.1);
+    }
+    let (width, height) = settings_size_for_work_area(work_w, work_h);
+    LogicalSize::new(width, height)
+}
+
 fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let language = resolved_language(app);
+    let size = settings_initial_size(app);
     let window =
         WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
             .title(settings_window_title(language))
-            .inner_size(880.0, 640.0)
+            .inner_size(size.width, size.height)
             .resizable(false)
             .decorations(false)
             .transparent(true)
@@ -1834,11 +1887,15 @@ pub fn run() {
             }
 
             if !settings.toggle_shortcut.is_empty() {
-                if let Err(error) = apply_toggle_shortcut(app.handle(), &settings.toggle_shortcut) {
-                    log_line(&format!(
-                        "[shortcut] failed to register saved shortcut \"{}\": {error}",
-                        settings.toggle_shortcut
-                    ));
+                match apply_toggle_shortcut(app.handle(), &settings.toggle_shortcut) {
+                    Ok(()) => SHORTCUT_UNAVAILABLE.store(false, Ordering::Relaxed),
+                    Err(error) => {
+                        SHORTCUT_UNAVAILABLE.store(true, Ordering::Relaxed);
+                        log_line(&format!(
+                            "[shortcut] failed to register saved shortcut \"{}\": {error}",
+                            settings.toggle_shortcut
+                        ));
+                    }
                 }
             }
 
@@ -2001,6 +2058,7 @@ pub fn run() {
             set_auto_start,
             set_pet_hidden,
             set_toggle_shortcut,
+            toggle_shortcut_available,
             preview_opacity,
             set_opacity,
             preview_scale,
@@ -2667,5 +2725,25 @@ mod geometry_tests {
             ),
             PhysicalPosition::new(24, 24),
         );
+    }
+
+    #[test]
+    fn settings_window_grows_with_the_work_area() {
+        // 2560x1600 at 150% scaling, in logical pixels.
+        assert_eq!(
+            settings_size_for_work_area(1706.666_666_7, 1018.666_666_7),
+            (1058.0, 754.0)
+        );
+        // 1920x1080 at 100%: width stops at the cap, height stays proportional.
+        assert_eq!(
+            settings_size_for_work_area(1920.0, 1040.0),
+            (1190.0, 770.0)
+        );
+    }
+
+    #[test]
+    fn settings_window_never_exceeds_a_tiny_work_area() {
+        assert_eq!(settings_size_for_work_area(500.0, 400.0), (480.0, 368.0));
+        assert_eq!(settings_size_for_work_area(0.0, 0.0), (480.0, 360.0));
     }
 }

@@ -67,9 +67,11 @@ const scaleInput = document.querySelector<HTMLInputElement>("#scale")!;
 const scaleValue = document.querySelector<HTMLElement>("#scale-value")!;
 const dragDisabledInput = document.querySelector<HTMLInputElement>("#drag-disabled")!;
 const hidePetInput = document.querySelector<HTMLInputElement>("#hide-pet")!;
-const shortcutInput = document.querySelector<HTMLInputElement>("#toggle-shortcut")!;
+const shortcutInput = document.querySelector<HTMLElement>("#toggle-shortcut")!;
 const shortcutClear = document.querySelector<HTMLButtonElement>("#toggle-shortcut-clear")!;
 const shortcutField = document.querySelector<HTMLElement>(".shortcut-field")!;
+const shortcutHint = document.querySelector<HTMLElement>("#shortcut-hint")!;
+const shortcutStatus = document.querySelector<HTMLElement>("#shortcut-status")!;
 const taskbarIconInput = document.querySelector<HTMLInputElement>("#taskbar-icon")!;
 const autoStartInput = document.querySelector<HTMLInputElement>("#auto-start")!;
 const opacityInput = document.querySelector<HTMLInputElement>("#opacity")!;
@@ -499,6 +501,7 @@ function render(view: SettingsView) {
   taskbarIconInput.checked = view.taskbar_icon;
   autoStartInput.checked = view.auto_start;
   renderShortcut();
+  renderShortcutStatus();
   const opacityPercent = Math.round(view.opacity * 100);
   opacityInput.value = String(opacityPercent);
   opacityValue.textContent = `${opacityPercent}%`;
@@ -619,6 +622,29 @@ let shortcutDraft = "";
 let shortcutSaveInFlight = false;
 let shortcutSavePending: string | undefined;
 let shortcutFlashTimer: number | undefined;
+let shortcutHintTimer: number | undefined;
+// Accelerator the user must be warned about: either the saved binding failed
+// to register at startup or the attempt that just got rejected. Rendered as a
+// persistent line under the row so a dead binding is never silent.
+let unavailableShortcut = "";
+
+function shortcutText(): string {
+  return shortcutInput.textContent ?? "";
+}
+
+function setShortcutText(text: string) {
+  if (shortcutText() !== text) shortcutInput.textContent = text;
+}
+
+function codeFromEvent(event: KeyboardEvent): string | undefined {
+  if (event.code) return event.code;
+  // WebView2 can drop `code` when the IME eats the keydown; recover the
+  // physical key from `key` for printable keys and F-keys.
+  if (/^[a-zA-Z]$/.test(event.key)) return `Key${event.key.toUpperCase()}`;
+  if (/^[0-9]$/.test(event.key)) return `Digit${event.key}`;
+  if (FUNCTION_KEY_CODE.test(event.key)) return event.key.toUpperCase();
+  return undefined;
+}
 
 function heldModifiers(event: KeyboardEvent): string[] {
   const modifiers: string[] = [];
@@ -652,8 +678,9 @@ function prettyModifiers(modifiers: string[]): string {
 }
 
 const SHORTCUT_WIDTH_MIN = 74;
-const SHORTCUT_WIDTH_MAX = 148;
+const SHORTCUT_WIDTH_MAX = 190;
 const SHORTCUT_WIDTH_RECORDING = 140;
+const SHORTCUT_WIDTH_WARNING = 190;
 let shortcutMeasure: CanvasRenderingContext2D | null = null;
 
 // The idle field hugs its content (half the old fixed width) and only grows
@@ -675,23 +702,64 @@ function shortcutFieldWidth(text: string, emptyText: string): number {
 function syncShortcutRecording() {
   shortcutField.classList.toggle(
     "shortcut-recording",
-    shortcutEditing && shortcutInput.value === "",
+    shortcutEditing && shortcutText() === "",
   );
 }
 
 function renderShortcut() {
+  shortcutField.classList.remove("shortcut-warning");
   const value = shortcutEditing ? shortcutDraft : current.toggle_shortcut;
   const text = prettyAccelerator(value);
   const placeholder = translate(
     current.resolved,
     shortcutEditing ? "settings.shortcut.listening" : "settings.shortcut.idle",
   );
-  shortcutInput.value = text;
-  shortcutInput.placeholder = placeholder;
+  setShortcutText(text);
+  shortcutInput.dataset.placeholder = placeholder;
+  window.clearTimeout(shortcutHintTimer);
+  shortcutHint.textContent = translate(current.resolved, "settings.shortcut.listening");
   shortcutClear.disabled = current.toggle_shortcut === "";
   shortcutField.classList.toggle("shortcut-no-clear", current.toggle_shortcut === "");
   shortcutField.style.width = `${shortcutFieldWidth(text, placeholder)}px`;
   syncShortcutRecording();
+}
+
+function hintShortcutNeedsModifier() {
+  flashShortcutError();
+  shortcutHint.textContent = translate(current.resolved, "settings.shortcut.modifierRequired");
+  shortcutField.style.width = `${SHORTCUT_WIDTH_WARNING}px`;
+  window.clearTimeout(shortcutHintTimer);
+  shortcutHintTimer = window.setTimeout(() => {
+    shortcutHint.textContent = translate(current.resolved, "settings.shortcut.listening");
+    if (shortcutEditing && shortcutText() === "") {
+      shortcutField.style.width = `${SHORTCUT_WIDTH_RECORDING}px`;
+    }
+  }, 1600);
+}
+
+function renderShortcutStatus() {
+  if (!unavailableShortcut) {
+    shortcutStatus.hidden = true;
+    shortcutStatus.textContent = "";
+    return;
+  }
+  shortcutStatus.textContent = translate(
+    current.resolved,
+    "settings.shortcut.unavailable",
+  ).replace("{shortcut}", prettyAccelerator(unavailableShortcut));
+  shortcutStatus.hidden = false;
+}
+
+function hintShortcutTaken() {
+  flashShortcutError();
+  shortcutField.classList.add("shortcut-warning");
+  shortcutHint.textContent = translate(current.resolved, "settings.shortcut.taken");
+  shortcutField.style.width = `${SHORTCUT_WIDTH_WARNING}px`;
+  window.clearTimeout(shortcutHintTimer);
+  shortcutHintTimer = window.setTimeout(() => {
+    shortcutField.classList.remove("shortcut-warning");
+    renderShortcut();
+  }, 2400);
 }
 
 function flashShortcutError() {
@@ -719,11 +787,15 @@ async function saveShortcut(accelerator: string) {
       render({ ...current, toggle_shortcut: next });
       if (!isTauri) continue;
       try {
-        render(await invoke<SettingsView>("set_toggle_shortcut", { shortcut: next }));
+        const view = await invoke<SettingsView>("set_toggle_shortcut", { shortcut: next });
+        unavailableShortcut = "";
+        render(view);
       } catch (error) {
         console.warn("failed to set toggle shortcut", error);
-        flashShortcutError();
         render({ ...current, toggle_shortcut: before });
+        unavailableShortcut = next;
+        renderShortcutStatus();
+        hintShortcutTaken();
       }
     }
   } finally {
@@ -747,6 +819,7 @@ shortcutInput.addEventListener("blur", () => {
 
 shortcutInput.addEventListener("keydown", (event) => {
   if (!shortcutEditing) return;
+  if (event.isComposing) return;
   if (event.key === "Escape") {
     event.preventDefault();
     shortcutEditing = false;
@@ -759,7 +832,7 @@ shortcutInput.addEventListener("keydown", (event) => {
   event.preventDefault();
   const modifiers = heldModifiers(event);
   if (MODIFIER_KEYS.has(event.key)) {
-    shortcutInput.value = prettyModifiers(modifiers);
+    setShortcutText(prettyModifiers(modifiers));
     syncShortcutRecording();
     return;
   }
@@ -768,18 +841,19 @@ shortcutInput.addEventListener("keydown", (event) => {
     renderShortcut();
     return;
   }
-  if (!event.code || (modifiers.length === 0 && !FUNCTION_KEY_CODE.test(event.code))) {
-    flashShortcutError();
+  const code = codeFromEvent(event);
+  if (!code || (modifiers.length === 0 && !FUNCTION_KEY_CODE.test(code))) {
+    hintShortcutNeedsModifier();
     return;
   }
-  shortcutDraft = [...modifiers, event.code.toUpperCase()].join("+");
-  shortcutInput.value = prettyAccelerator(shortcutDraft);
+  shortcutDraft = [...modifiers, code.toUpperCase()].join("+");
+  setShortcutText(prettyAccelerator(shortcutDraft));
   shortcutInput.blur();
 });
 
 shortcutInput.addEventListener("keyup", (event) => {
   if (!shortcutEditing || !MODIFIER_KEYS.has(event.key)) return;
-  shortcutInput.value = prettyModifiers(heldModifiers(event));
+  setShortcutText(prettyModifiers(heldModifiers(event)));
   syncShortcutRecording();
 });
 
@@ -789,7 +863,9 @@ shortcutClear.addEventListener("click", () => {
   shortcutEditing = false;
   shortcutDraft = "";
   if (document.activeElement === shortcutInput) shortcutInput.blur();
+  unavailableShortcut = "";
   renderShortcut();
+  renderShortcutStatus();
   void saveShortcut("");
 });
 
@@ -1285,6 +1361,15 @@ async function init() {
   } catch (error) {
     console.warn("failed to load settings", error);
     render(current);
+  }
+  try {
+    const available = await invoke<boolean>("toggle_shortcut_available");
+    if (!available && current.toggle_shortcut) {
+      unavailableShortcut = current.toggle_shortcut;
+      renderShortcutStatus();
+    }
+  } catch (error) {
+    console.warn("failed to read shortcut availability", error);
   }
   await listen<SettingsView>("settings:changed", (event) => render(event.payload));
   await listen<string>("settings:navigate", (event) => {

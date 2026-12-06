@@ -313,9 +313,12 @@ mod native {
     /// plain rectangle, per-pixel transparency notwithstanding; a fully covered
     /// Chromium window (Qoder, Chrome, Electron apps) then stops compositing while
     /// its process stays responsive. The tracker skips windows whose region is
-    /// complex, so every clip is combined with a 2x2 marker just outside the
-    /// window bounds: never painted, never hit-tested, but it keeps GetWindowRgnBox
-    /// reporting COMPLEXREGION. `clip` None means the full window (during drags).
+    /// complex, so every clip is combined with two 2x2 markers just outside the
+    /// window bounds: never painted, never hit-tested, but together they keep
+    /// GetWindowRgnBox reporting COMPLEXREGION even while the pet is hidden and
+    /// the clip itself is empty (an empty clip plus a single marker unions down to
+    /// one plain rect, which the tracker treats as a full occluder again).
+    /// `clip` None means the full window (during drags).
     fn set_occlusion_safe_region(
         hwnd: HWND,
         clip: Option<(i32, i32, i32, i32)>,
@@ -329,13 +332,28 @@ mod native {
         if region.is_null() {
             return Err(std::io::Error::last_os_error().to_string());
         }
-        let marker = unsafe { CreateRectRgn(client.right + 2, 2, client.right + 4, 4) };
-        if marker.is_null() {
-            unsafe { DeleteObject(region) };
+        let marker_a = unsafe { CreateRectRgn(client.right + 2, 2, client.right + 4, 4) };
+        let marker_b = unsafe { CreateRectRgn(client.right + 2, 6, client.right + 4, 8) };
+        if marker_a.is_null() || marker_b.is_null() {
+            unsafe {
+                DeleteObject(region);
+                if !marker_a.is_null() {
+                    DeleteObject(marker_a);
+                }
+                if !marker_b.is_null() {
+                    DeleteObject(marker_b);
+                }
+            }
             return Err(std::io::Error::last_os_error().to_string());
         }
-        let combined = unsafe { CombineRgn(region, region, marker, RGN_OR) };
-        unsafe { DeleteObject(marker) };
+        let mut combined = unsafe { CombineRgn(region, region, marker_a, RGN_OR) };
+        if combined != 0 {
+            combined = unsafe { CombineRgn(region, region, marker_b, RGN_OR) };
+        }
+        unsafe {
+            DeleteObject(marker_a);
+            DeleteObject(marker_b);
+        }
         if combined == 0 {
             unsafe { DeleteObject(region) };
             return Err(std::io::Error::last_os_error().to_string());
