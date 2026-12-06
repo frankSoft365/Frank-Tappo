@@ -21,7 +21,7 @@ if (isWindows) {
   document.documentElement.classList.add("is-windows");
 }
 const DEFAULT_SCALE = 0.4;
-const FALLBACK_VERSION = "0.3.1";
+const FALLBACK_VERSION = "0.3.2";
 // GitHub's unauthenticated API is rate-limited per IP; the raw manifest is CDN-served.
 const VERSION_MANIFEST_URL =
   "https://raw.githubusercontent.com/frankSoft365/Frank-Tappo/main/package.json";
