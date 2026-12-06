@@ -707,24 +707,45 @@ html:not(.is-windows) .windows-only {
 
 .draft-slot {
   appearance: none;
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  padding: 0;
   border: 2px solid #f0e0c8;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #f8f8e8 0%, #f0e0c8 100%);
-  box-shadow: 0 8px 18px #f0e0c8;
+  border-radius: 16px;
+  background: #fffdf6;
+  box-shadow: 0 4px 10px rgba(214, 168, 120, 0.12);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  overflow: hidden;
 }
 
 .draft-slot:hover {
-  box-shadow: 0 10px 22px #f0e0c8;
+  border-color: #e4cba9;
+  box-shadow: 0 6px 14px rgba(214, 168, 120, 0.18);
 }
 
+/* 文件输入本身不可见；每个槽位包在自己的 label 里，由浏览器原生触发选择器。 */
+.draft-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+
+.draft-input:focus-visible + .draft-drop {
+  outline: 2px solid #c88860;
+  outline-offset: -2px;
+}
+
+/* 导入区通铺整个 item 宽度，虚线框用 inset 覆盖层画。 */
 .draft-drop {
   position: relative;
   display: flex;
@@ -732,9 +753,8 @@ html:not(.is-windows) .windows-only {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  width: 100%;
   aspect-ratio: 16 / 10;
-  border: 2px dashed #d8bfa0;
-  border-radius: 12px;
   background-color: #fbf4e6;
   background-image: repeating-conic-gradient(
     rgba(200, 150, 110, 0.08) 0% 25%,
@@ -744,9 +764,22 @@ html:not(.is-windows) .windows-only {
   overflow: hidden;
 }
 
-.draft-slot[data-loaded="true"] .draft-drop {
+.draft-drop::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 2px dashed #d8bfa0;
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.draft-slot[data-state="loaded"] .draft-drop::before {
   border-style: solid;
   border-color: #ecdcc2;
+}
+
+.draft-slot[data-state="error"] .draft-drop::before {
+  border-color: #dba28d;
 }
 
 .draft-plus {
@@ -756,29 +789,66 @@ html:not(.is-windows) .windows-only {
 }
 
 .draft-hint {
-  padding: 0 8px;
+  padding: 0 10px;
   color: #a89080;
   font-size: 11px;
+  line-height: 1.4;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.draft-slot[data-loaded="true"] .draft-plus,
-.draft-slot[data-loaded="true"] .draft-hint {
+.draft-slot[data-state="loading"] {
+  cursor: progress;
+}
+
+.draft-slot[data-state="loading"] .draft-plus {
+  display: none;
+}
+
+.draft-slot[data-state="loading"] .draft-hint::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 2px solid #d9c2a4;
+  border-top-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: draft-spin 0.8s linear infinite;
+}
+
+@keyframes draft-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.draft-slot[data-state="error"] .draft-plus {
+  display: none;
+}
+
+.draft-slot[data-state="error"] .draft-hint {
+  color: #b4553f;
+}
+
+.draft-slot[data-state="loaded"] .draft-plus,
+.draft-slot[data-state="loaded"] .draft-hint {
   display: none;
 }
 
 .draft-art {
   position: absolute;
-  inset: 8px;
+  inset: 10px;
   display: none;
-  width: calc(100% - 16px);
-  height: calc(100% - 16px);
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
   object-fit: contain;
   image-rendering: pixelated;
   pointer-events: none;
 }
 
-.draft-slot[data-loaded="true"] .draft-art {
+.draft-slot[data-state="loaded"] .draft-art {
   display: block;
 }
 
@@ -786,7 +856,8 @@ html:not(.is-windows) .windows-only {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0 4px;
+  padding: 8px 10px 10px;
+  background: #fffdf6;
 }
 
 .draft-name {
@@ -795,11 +866,11 @@ html:not(.is-windows) .windows-only {
 }
 
 .draft-file {
-  overflow: hidden;
   color: #94827a;
   font-size: 10.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .create-actions {

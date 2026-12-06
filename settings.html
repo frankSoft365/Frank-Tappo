@@ -385,7 +385,8 @@
             </div>
 
             <div class="draft-grid">
-              <button class="draft-slot" type="button" data-draft="default">
+              <label class="draft-slot" data-draft="default">
+                <input class="draft-input" type="file" accept="image/png" />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -403,9 +404,10 @@
                   <span class="draft-name" data-i18n="settings.create.slotDefault">完整成品</span>
                   <span class="draft-file">default.png</span>
                 </span>
-              </button>
+              </label>
 
-              <button class="draft-slot" type="button" data-draft="body-open">
+              <label class="draft-slot" data-draft="body-open">
+                <input class="draft-input" type="file" accept="image/png" />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -423,9 +425,10 @@
                   <span class="draft-name" data-i18n="settings.create.slotBodyOpen">主体 · 睁眼</span>
                   <span class="draft-file">default-without-body.png</span>
                 </span>
-              </button>
+              </label>
 
-              <button class="draft-slot" type="button" data-draft="body-closed">
+              <label class="draft-slot" data-draft="body-closed">
+                <input class="draft-input" type="file" accept="image/png" />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -443,9 +446,10 @@
                   <span class="draft-name" data-i18n="settings.create.slotBodyClosed">主体 · 闭眼</span>
                   <span class="draft-file">close-eyes-without-body.png</span>
                 </span>
-              </button>
+              </label>
 
-              <button class="draft-slot" type="button" data-draft="rise">
+              <label class="draft-slot" data-draft="rise">
+                <input class="draft-input" type="file" accept="image/png" />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -463,9 +467,10 @@
                   <span class="draft-name" data-i18n="settings.create.slotRise">常态手臂</span>
                   <span class="draft-file">rise.png</span>
                 </span>
-              </button>
+              </label>
 
-              <button class="draft-slot" type="button" data-draft="left-hand">
+              <label class="draft-slot" data-draft="left-hand">
+                <input class="draft-input" type="file" accept="image/png" />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -483,9 +488,10 @@
                   <span class="draft-name" data-i18n="settings.create.slotLeft">左手拍击</span>
                   <span class="draft-file">left-hand.png</span>
                 </span>
-              </button>
+              </label>
 
-              <button class="draft-slot" type="button" data-draft="right-hand">
+              <label class="draft-slot" data-draft="right-hand">
+                <input class="draft-input" type="file" accept="image/png" />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -503,7 +509,7 @@
                   <span class="draft-name" data-i18n="settings.create.slotRight">右手拍击</span>
                   <span class="draft-file">right-hand.png</span>
                 </span>
-              </button>
+              </label>
             </div>
 
             <div class="create-actions">
@@ -531,8 +537,6 @@
                 创建角色
               </button>
             </div>
-
-            <input id="draft-file" type="file" accept="image/png" hidden />
           </section>
         </div>
       </main>

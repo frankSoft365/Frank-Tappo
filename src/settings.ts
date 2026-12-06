@@ -88,12 +88,10 @@ const pages: Record<PageId, HTMLElement> = {
   characters: document.querySelector<HTMLElement>("#page-characters")!,
   create: document.querySelector<HTMLElement>("#page-create")!,
 };
-const draftFileInput = document.querySelector<HTMLInputElement>("#draft-file")!;
-const draftSlots = Array.from(document.querySelectorAll<HTMLButtonElement>(".draft-slot"));
+const draftSlots = Array.from(document.querySelectorAll<HTMLElement>(".draft-slot"));
 const draftNameInput = document.querySelector<HTMLInputElement>("#draft-name")!;
 const createButton = document.querySelector<HTMLButtonElement>("#create-character")!;
 const createStatus = document.querySelector<HTMLElement>("#create-status")!;
-let activeDraftSlot: HTMLButtonElement | null = null;
 const draftFiles = new Map<string, File>();
 let creatingSkin = false;
 const characterList = document.querySelector<HTMLElement>("#character-list")!;
@@ -660,40 +658,51 @@ for (const tab of tabs) {
   });
 }
 
+// 每个槽位用自己的 <label>+<input> 原生触发选择器，不走共享输入的 JS click()，
+// 避免 WKWebView 里连续导入时第二次点击被吞。
 for (const slot of draftSlots) {
-  slot.addEventListener("click", () => {
-    activeDraftSlot = slot;
-    draftFileInput.value = "";
-    draftFileInput.click();
+  const input = slot.querySelector<HTMLInputElement>(".draft-input")!;
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) loadDraft(slot, file);
   });
 }
 
-draftFileInput.addEventListener("change", () => {
-  const file = draftFileInput.files?.[0];
-  const slot = activeDraftSlot;
-  activeDraftSlot = null;
-  if (!file || !slot) return;
+function setSlotHint(slot: HTMLElement, key: string) {
+  const hint = slot.querySelector<HTMLElement>(".draft-hint")!;
+  delete hint.dataset.i18n;
+  hint.textContent = translate(current.resolved, key);
+}
+
+function loadDraft(slot: HTMLElement, file: File) {
+  const key = slot.dataset.draft ?? "";
   const art = slot.querySelector<HTMLImageElement>(".draft-art")!;
   const fileLabel = slot.querySelector<HTMLElement>(".draft-file")!;
   const previous = slot.dataset.objectUrl;
+  if (previous) URL.revokeObjectURL(previous);
   const url = URL.createObjectURL(file);
   slot.dataset.objectUrl = url;
-  if (previous) URL.revokeObjectURL(previous);
-  draftFiles.set(slot.dataset.draft ?? "", file);
+  slot.dataset.state = "loading";
+  fileLabel.textContent = file.name;
+  setSlotHint(slot, "settings.create.loading");
+  updateCreateState();
   art.onload = () => {
     if (slot.dataset.objectUrl !== url) return;
-    slot.dataset.loaded = "true";
+    slot.dataset.state = "loaded";
+    draftFiles.set(key, file);
     fileLabel.textContent = `${file.name} · ${art.naturalWidth}×${art.naturalHeight}`;
     updateCreateState();
   };
   art.onerror = () => {
     if (slot.dataset.objectUrl !== url) return;
-    delete slot.dataset.loaded;
-    fileLabel.textContent = translate(current.resolved, "settings.create.err.notPng");
+    slot.dataset.state = "error";
+    draftFiles.delete(key);
+    setSlotHint(slot, "settings.create.err.notPng");
     updateCreateState();
   };
   art.src = url;
-});
+}
 
 draftNameInput.addEventListener("input", updateCreateState);
 createButton.addEventListener("click", () => void createCharacter());
@@ -722,9 +731,12 @@ const CREATE_ERROR_KEYS: Record<string, string> = {
 };
 
 function updateCreateState() {
-  const allLoaded = draftSlots.every((slot) => slot.dataset.loaded === "true");
+  const allLoaded = draftSlots.every((slot) => slot.dataset.state === "loaded");
   const named = draftNameInput.value.trim().length > 0;
   createButton.disabled = creatingSkin || !allLoaded || !named;
+  for (const slot of draftSlots) {
+    slot.querySelector<HTMLInputElement>(".draft-input")!.disabled = creatingSkin;
+  }
 }
 
 // 程序写入的状态文案要脱离 [data-i18n]，否则下一次 render() 会把它冲回默认提示。
@@ -746,9 +758,13 @@ function resetCreateForm() {
     const previous = slot.dataset.objectUrl;
     if (previous) URL.revokeObjectURL(previous);
     delete slot.dataset.objectUrl;
-    delete slot.dataset.loaded;
+    delete slot.dataset.state;
+    slot.querySelector<HTMLInputElement>(".draft-input")!.value = "";
     const art = slot.querySelector<HTMLImageElement>(".draft-art")!;
     art.removeAttribute("src");
+    const hint = slot.querySelector<HTMLElement>(".draft-hint")!;
+    hint.dataset.i18n = "settings.create.importHint";
+    hint.textContent = translate(current.resolved, "settings.create.importHint");
     const fileLabel = slot.querySelector<HTMLElement>(".draft-file")!;
     fileLabel.textContent = DRAFT_FILENAMES[slot.dataset.draft ?? ""] ?? "";
   }
