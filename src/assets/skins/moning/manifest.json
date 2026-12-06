@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "moning",
+  "name": { "zh": "莫宁", "en": "Moning" },
+  "license": { "source": "由应用作者提供并随 Frank Tappo 一起分发", "redistribution_ok": true },
+  "canvas": { "width": 58, "height": 58 },
+  "display": {
+    "width": 300,
+    "drop": 7
+  },
+  "palette": { "mode": "free", "colors": null, "tol": 12 },
+  "provenance": "source",
+  "layers": {
+    "image": "default.png",
+    "head1": "head1.png",
+    "head2": "head2.png",
+    "body1": "body1.png",
+    "body2": "body2.png",
+    "body3": "body3.png"
+  },
+  "files": [
+    { "file": "default.png", "md5": "88589f9927941a5598d30b023c91c9ff", "sha256": "c7b521bcc662af6caaaeab4a904fd8237e476da7d0947a69310b3f02f41b3e08" },
+    { "file": "head1.png", "md5": "b986745bb763249b82c306404c3deaa9", "sha256": "90e9b79126aa31067adb0177d67b2505e3cb980bc3d5b06c63693e5f0f3502b4" },
+    { "file": "head2.png", "md5": "a16db3c71a01c82ef37c31c5c2e21cd0", "sha256": "7c66ceff72b70da408c3ff057b251ff2a7b4f9c0e50205d5205d041dbfb1cb9c" },
+    { "file": "body1.png", "md5": "9f73ab7796e5788cda5b0c2ae7c6db9d", "sha256": "758c4895505b5763031fd124cd066442a16ba7fc3c18b5fe3494ac938216e6e9" },
+    { "file": "body2.png", "md5": "9895d607fb0b217eaee3d346cf939402", "sha256": "dc915bb3af68739fed12059eda2d897b7f0f959335088cb1ac3f3b1e0940b0e8" },
+    { "file": "body3.png", "md5": "830721ee56ec5fe9e186e956c5145b08", "sha256": "282c53860620a20994321801864f3dc573f96ec07fdc0ac5aeb37e03db284571" }
+  ]
+}
