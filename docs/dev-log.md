@@ -542,3 +542,12 @@
 - 构建：`APPLE_SIGNING_IDENTITY="Apple Development: frankzhen2025@outlook.com (229C85AXHC)" npx tauri build --bundles dmg`（exit 0）。产物 `src-tauri/target/release/bundle/dmg/Frank Tappo_0.3.1_aarch64.dmg`：4,569,368 字节，SHA-256 `b6f720263929984f3ec99dcee6d798bb434e1dac7105caa0c2352aa9cfe4dcef`；`hdiutil verify` 结果 VALID。
 - 包内校验（挂载 DMG 后）：`CFBundleShortVersionString` 为 0.3.1；arm64 单架构；`codesign --verify --deep --strict` 通过（valid on disk / satisfies its Designated Requirement），hardened runtime（flags=0x10000(runtime)），TeamIdentifier GML6M83HDT。仍为 Apple Development 签名、未公证。未替换 `/Applications/Frank Tappo.app`，也未启动打包实例。
 - 发布：GitHub Release `v0.3.1` 附上述 DMG。Windows 安装包无法在 macOS 上构建，本版未附 EXE；README 与 Release 说明均注明 Windows 最新仍为 0.2.6。
+
+### 0.3.2 发布
+
+- 内容：新增开机自动启动设置（默认开启；macOS 写 `~/Library/LaunchAgents/com.franktappo.app.plist`，Windows 改登录计划任务 LogonTrigger）；隐藏桌宠下方补充说明；内置莫宁分层角色包；合并 Windows 侧遮挡区、dev 提权跳过与快捷键录入器改动。
+- 验收：0.3.2 dev 实例启动日志 `auto_start=true`、`input_monitoring=true`、F9 已注册；自启关闭启动删除 LaunchAgent、重新开启恢复；西格莉卡与莫宁均能渲染，拍手帧与眨眼帧切换正常；同源 880×640 设置页核对自启开关、说明文本、快捷键记录器与中英文；更新检查返回“已经是最新版本 v0.3.2”；`cargo test --lib` 75 通过，`npm run build` 通过。
+- 版本：`package.json`、`package-lock.json`（2 处）、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json`、`src/settings.ts` 的 `FALLBACK_VERSION` 均为 0.3.2（提交 f7db26d）。
+- 构建：`APPLE_SIGNING_IDENTITY="Apple Development: frankzhen2025@outlook.com (229C85AXHC)" npm run tauri -- build --bundles dmg`（exit 0）。产物 `Frank Tappo_0.3.2_aarch64.dmg`：4,578,157 字节，SHA-256 `9bf19d25b765e834d9ecfba2afb15e29c284b72b159d139afa61b33f28ca6042`。
+- 包内校验：`hdiutil verify` 返回 VALID；挂载后 `CFBundleShortVersionString` 为 0.3.2、arm64 单架构、`codesign --verify --deep --strict` 通过、hardened runtime、TeamIdentifier GML6M83HDT。
+- 发布：GitHub Release `v0.3.2` 仅附上述 macOS DMG；Windows 安装包未构建，Windows 用户继续使用 0.2.6。

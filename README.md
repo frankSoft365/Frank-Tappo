@@ -1,15 +1,25 @@
 # Frank Tappo
 
-跨平台的交互式桌宠：你在电脑上敲键盘、点鼠标或按手柄，桌面上的像素角色就跟着拍击回应，并累计总次数。当前内置一个角色皮肤包「西格莉卡」，角色像素与动作火花全部来自皮肤包原画，切换立即生效并自动保存。
+跨平台的交互式桌宠：你在电脑上敲键盘、点鼠标或按手柄，桌面上的像素角色就跟着拍击回应，并累计总次数。当前内置「西格莉卡」与「莫宁」两个角色皮肤包，角色像素与动作火花全部来自皮肤包原画，切换立即生效并自动保存。
 
 角色按三块互不影响的变化区域呈现：眨眼、左手拍击、右手拍击。拍击反馈参考《Bongo Cat》（Irox Games）：鼠标移动、拖动过程、滚轮和摇杆轴不触发；长按同一个键或鼠标按钮只计一次；每次输入直接拍一下（落下 200ms / 抬起 70ms），左右手交替，快速输入不排队，只在抬手后补一拍。空闲时每 2.6–6.2 秒随机眨一次眼（闭合 280ms），与拍击互不等待。计数由原生侧累计，显示在图片下方的奶油色控制栏里；右侧汉堡按钮打开「更多」窗口（角色 / 设置）。桌宠透明无边框，可拖动（可在设置中禁用）、可等比缩放、可调透明度、可点击穿透，隐藏后仍继续计数。
 
 ![西格莉卡](./src/assets/skins/xigerika/default.png)
+![莫宁](./src/assets/skins/moning/default.png)
 
-- 状态：**0.3.1**（2026-12-06）；新增显示/隐藏桌宠全局快捷键（默认 F9）与创作页角色包单文件导入；0.3.0 起角色资产统一为 format 1 分层模型（仅 xigerika，配件列表清空）；Windows x64 安装包最新为 0.2.6，macOS Apple Silicon 发布 0.3.1
+- 状态：**0.3.2**（2026-12-07）；新增开机自动启动设置（默认开启）与内置莫宁角色；0.3.0 起角色资产统一为 format 1 分层模型（当前 xigerika、moning，配件列表清空）；Windows x64 安装包最新为 0.2.6，macOS Apple Silicon 发布 0.3.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
+
+## 0.3.2 更新
+
+- 新增「开机自动启动」设置项，默认开启：macOS 写入每用户 LaunchAgent（`~/Library/LaunchAgents/com.franktappo.app.plist`），Windows 改写登录计划任务的 LogonTrigger；设置页切换立即生效并持久化。
+- 「隐藏桌宠」设置项下方补充说明「通过快捷键切换显示或者隐藏桌宠」。
+- 内置莫宁角色包：format 1 六层，58×58 画布按 alpha 并集裁剪、展示宽度 300、贴板下移 7；角色页现在有西格莉卡与莫宁两个角色。
+- 合并 Windows 侧修复：隐藏时保持复杂遮挡区域、dev 构建跳过提权转交、快捷键录入器重做（占用/缺修饰键提示、自适应宽度）。
+- macOS 安装包：`Frank.Tappo_0.3.2_aarch64.dmg`（4,578,157 字节，SHA-256 `9bf19d25b765e834d9ecfba2afb15e29c284b72b159d139afa61b33f28ca6042`）。
+- Windows：本版仅发布 macOS DMG，未构建 Windows 安装包；Windows 用户继续使用 0.2.6。
 
 ## 0.3.1 更新
 
@@ -55,8 +65,8 @@
 
 ### Apple Silicon Mac
 
-- 安装包（0.3.1）：`Frank.Tappo_0.3.1_aarch64.dmg`（4,569,368 字节，SHA-256 `b6f720263929984f3ec99dcee6d798bb434e1dac7105caa0c2352aa9cfe4dcef`），仅适用于 M 系列芯片 Mac。
-- GitHub Release：[v0.3.1](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.1)（GitHub 展示资产名时会把空格规范成点号）。
+- 安装包（0.3.2）：`Frank.Tappo_0.3.2_aarch64.dmg`（4,578,157 字节，SHA-256 `9bf19d25b765e834d9ecfba2afb15e29c284b72b159d139afa61b33f28ca6042`），仅适用于 M 系列芯片 Mac。
+- GitHub Release：[v0.3.2](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.2)（GitHub 展示资产名时会把空格规范成点号）。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
@@ -65,7 +75,7 @@
 ### Windows 10/11 x64
 
 - 安装包（0.2.6）：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），从 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.2.6。
-- 0.3.1 本次未构建 Windows 安装包；Windows 用户请继续使用 0.2.6。
+- 0.3.2 本次仅发布 macOS DMG，未构建 Windows 安装包；Windows 用户请继续使用 0.2.6。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
@@ -97,8 +107,8 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 ## 角色与皮肤包
 
 - 每个皮肤包 = `src/assets/skins/<id>/manifest.json` + 像素素材；两种契约格式并存：
-  - **format 0（整帧）**：六张同画布 PNG，`手 ∈ {抬起, 左, 右} × 眼 ∈ {睁, 闭}` 六态直接切换。运行时仍支持该格式；0.3.0 起发布包只含 format 1 的 xigerika。
-  - **format 1（分层）**：一张完整图 `image` + 五个透明图层 `head1/head2/body1/body2/body3`，同一画布。`head1` 常显、`head2` 是闭眼头部；`body1` 是常态、`body2`/`body3` 是左手/右手动作。头部在下、身体在上叠放（出拳手臂不被胸像盖住），配件再压最上层；拍击火花来自动作层原画，前端不另绘。xigerika 为 459×401 画布。
+  - **format 0（整帧）**：六张同画布 PNG，`手 ∈ {抬起, 左, 右} × 眼 ∈ {睁, 闭}` 六态直接切换。运行时仍支持该格式；0.3.0 起发布包只含 format 1 的 xigerika 与 moning。
+  - **format 1（分层）**：一张完整图 `image` + 五个透明图层 `head1/head2/body1/body2/body3`，同一画布。`head1` 常显、`head2` 是闭眼头部；`body1` 是常态、`body2`/`body3` 是左手/右手动作。头部在下、身体在上叠放（出拳手臂不被胸像盖住），配件再压最上层；拍击火花来自动作层原画，前端不另绘。xigerika 为 459×401 画布；moning 为 58×58 画布（展示宽度 300、drop 7）。
 - 两种格式共享同一状态机：眨眼只翻 `data-eyes`，拍击只翻 `data-hand`，渲染由 CSS 按 `html[data-skin-format]` 组合可见性；同画布让对齐与缩放由构造保证，不会切出接缝。
 - 安全回退：format 1 缺 `head1` 或 `body1` 时整包退回静态 `image`；缺 `head2`/`body2`/`body3` 时对应状态保持常态层，不会出现破图或 undefined。切换角色时等全部图 decode 完成后一次性置换，旧定时器只翻状态属性，不会覆盖新角色；快速连点按 `armPending` 合并，不积压也不闪烁。
 - manifest 记录画布与展示宽度（含贴板下移 `drop`）；format 0 另有三块区域的 rows/cols/changed_px 与六帧摘要，format 1 是 `layers` 文件名表与 `files` 摘要。运行时只读显示参数，图位由 `src/skins.ts` 装配。
@@ -113,7 +123,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 创作 / 设置」，顶栏可拖动。
 - 角色页：当前角色预览（底部缺口圆盘背景，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承（0.3.0 起配件列表清空，页面显示「配件列表暂无」）。
 - 创作页：导入一个角色包（ZIP）即可生成新角色——包内是画师交付的六张固定命名图层 PNG（完整图、睁眼/闭眼主体、常态手臂、左/右手拍击），应用按文件名识别、校验同一画布后自动裁剪，角色仍会眨眼、会拍手；按包名预填角色名，创建后自动切换。包规范见 `docs/skin-manifest.md` 第 13 节。
-- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠（左侧快捷键框：点入即清空待录并显示闪烁光标、按下组合键即记录并全局生效，未录入直接离开则保留原值，默认 F9；F1–F24 可单独使用，其余按键要求至少一个修饰键，× 一键清空）、在任务栏显示图标（仅 Windows）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
+- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠（左侧快捷键框：点入即清空待录并显示闪烁光标、按下组合键即记录并全局生效，未录入直接离开则保留原值，默认 F9；F1–F24 可单独使用，其余按键要求至少一个修饰键，× 一键清空；下方说明「通过快捷键切换显示或者隐藏桌宠」）、开机自动启动（默认开启，登录系统后自动运行）、在任务栏显示图标（仅 Windows）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
 
@@ -170,7 +180,7 @@ src/i18n.ts                中英文案字典与本地化应用
 src/styles.css             桌宠与控制栏样式
 index.html                 桌宠窗口
 settings.html              「更多」窗口
-src/assets/skins/<id>/     manifest.json + 素材（六帧整帧或分层图；当前仅 xigerika）
+src/assets/skins/<id>/     manifest.json + 素材（六帧整帧或分层图；当前 xigerika、moning）
 src-tauri/src/input.rs     全局输入监听与计数持久化
 src-tauri/src/windows_pet.rs  Windows 覆盖窗、区域裁剪与非激活实现
 src-tauri/src/permissions.rs  macOS 权限检测
