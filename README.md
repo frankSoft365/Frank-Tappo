@@ -104,7 +104,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 - 控制栏显示累计总数与汉堡按钮，按钮无悬停变色；点汉堡开/关「更多」窗口，首次启动默认落在「角色」页，关掉后再打开继承上次所在页；托盘「设置…」「角色…」分别直达对应页。
 - 「更多」窗口为 880×640 透明圆角整窗（Tauri 标签仍是 `settings`）：左侧 176px 侧栏分「角色 / 设置」，顶栏可拖动。
 - 角色页：当前角色预览（底部缺口圆盘背景，含已装备的侧面配件）、角色/配件两栏各固定 5 列网格，点选立即切换并保存；配件点击装备、再点卸下，装备状态跨角色继承（0.3.0 起配件列表清空，页面显示「配件列表暂无」）。
-- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠、在任务栏显示图标（仅 Windows）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
+- 设置页：语言（跟随系统 / 中文 / English，即时生效并持久化）、大小滑杆（60%–150%，默认 100%，拖动只预览、松手保存）、禁用拖动（阻止桌宠移动）、隐藏桌宠（左侧快捷键框：点入即清空待录并显示闪烁光标、按下组合键即记录并全局生效，未录入直接离开则保留原值，默认 F9；F1–F24 可单独使用，其余按键要求至少一个修饰键，× 一键清空）、在任务栏显示图标（仅 Windows）、桌宠透明度滑杆（0%–100%，默认 100%，0% 时完全透明，拖动只预览、松手保存）、查看日志（macOS 在 Finder 定位 `~/Library/Logs/com.franktappo.app/frank-tappo.log`，Windows 在资源管理器定位 `%LOCALAPPDATA%\com.franktappo.app\logs\frank-tappo.log`）、退出应用；页脚含作者邮箱、「开源组件声明」与「关于 Frank Tappo」弹窗。
 
 ### 拖动、缩放与边界
 
@@ -129,6 +129,7 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 | 外壳 | Tauri 2（Rust） |
 | 前端 | TypeScript + Vite（无框架） |
 | 全局输入 | 自建 CGEventTap（macOS）/ Raw Input 隐藏接收窗（Windows）监听键鼠；gilrs 监听手柄（macOS IOHID / Windows XInput） |
+| 显隐快捷键 | tauri-plugin-global-shortcut 原生全局热键（macOS Carbon RegisterEventHotKey / Windows RegisterHotKey），不需要额外系统权限 |
 | 角色显示 | 皮肤包透明 PNG：整帧六帧（format 0）或分层图层（format 1），按 `#stage[data-hand][data-eyes]` 组合可见性、等比缩放 |
 | 设置界面 | 独立 `settings.html`（880×640 透明 WebView，启动时预创建隐藏） |
 

@@ -487,3 +487,41 @@
 - 调整：设置页顺序由「语言 → 大小 → 桌宠 → 更新」改为「桌宠（开关 + 大小滑杆 + 透明度滑杆）→ 更新 → 语言」。大小不再独立成卡，改为与透明度同款的 slider-field（标签行 + 滑杆），插在桌宠卡内、透明度之前；语言卡整体移到更新卡之后、页脚之前。
 - 元素 id（`scale`/`scale-value`/`opacity` 等）与事件绑定不变，仅移动 DOM；`#scale` 的 min/max/step/value 原样保留。
 - 验证：`npm run build` 绿；WKWebView 探针对真实页面截图确认新顺序与滑杆渲染正常（侧栏胶囊动画在离屏快照里会冻结，属探针伪影）。
+
+## 2026-12-06
+
+### 显示/隐藏桌宠的全局快捷键
+
+- 需求（用户提出）：「隐藏桌宠」开关左侧放一个快捷键 input——聚焦进入编辑（placeholder「按下快捷键」），失焦保存、未修改则不变；input 内右对齐 × 一键清空，空值时 × 禁用、placeholder 为「点击设置」；其余细节自行发挥。
+- Rust：新增依赖 `tauri-plugin-global-shortcut = "2"`，只在 Rust 侧注册、不暴露 JS API，因此没有新增 capability。`settings.rs` 增加 `toggle_shortcut: String`（`serde(default)` 空串，旧 settings.json 兼容）。`apply_toggle_shortcut`（`lib.rs:1177`）先 `unregister_all`，空串只清除；加速键必须能被 global-hotkey 解析且至少含一个修饰键，失败时不留下任何注册。触发回调在插件线程收到 `ShortcutState::Pressed` 后经 `run_on_main_thread` 回 UI 线程，直接复用托盘同一条 `set_pet_hidden_state(app, pet_is_visible(app))` 路径。`set_toggle_shortcut` 命令注册成功才写 settings 并广播 `settings:changed`；注册被拒或写盘失败都会把旧快捷键重新注册回去（`apply_toggle_shortcut` 会先清空全部，不回滚等于静默丢失旧绑定）。启动时在 setup 里注册已保存的快捷键，日志 `[shortcut] registered/cleared/failed …`，session start 行新增 `shortcut=` 字段。
+- 加速键格式：修饰键固定顺序 Ctrl/Alt/Shift/Super + 大写 `KeyboardEvent.code`（如 `Ctrl+Shift+KEYH`）。逐条核对 global-hotkey 0.8 的 `parse_hotkey`/`parse_key`，这些 token 全部原生可解析（KEYA/DIGIT1/F5/SPACE/ARROWUP/BACKQUOTE…）。显示层按平台美化：macOS 用 ⌃⌥⇧⌘ 符号 + 键名符号（Space、方向键 ↑↓←→ 等），Windows 用 `Ctrl+…`/`Win` 文本。
+- 前端状态机（`settings.ts`）：readonly input 专注捕获。focus 时草稿=当前值；按住修饰键显示临时符号（keyup 释放即撤回）；完整组合立即写入草稿并 blur（失焦即保存）；Escape 取消还原；无修饰的 Backspace/Delete 清草稿；Tab 保留原生导航。× 按钮 pointerdown preventDefault 保住焦点、click 里退出编辑态并清空。保存队列合并（一次在途、新值覆盖待发值），乐观显示新值；注册失败红框闪烁 0.9 秒并回滚显示。编辑中 `render()` 不覆盖草稿；切换语言时 placeholder 即时跟随。
+- i18n：新增 `settings.shortcut.label/idle/listening/clear`（zh/en），`applyTranslations` 增加 `data-i18n-aria-label` 支持。
+- 验证：`cargo test --lib` 65 项通过（新增 `shortcut_tests` 覆盖规范组合、裸键、非法修饰符、空 token）；`npm run build`（tsc + vite）通过。WKWebView 探针（DPR2、880×640、真实 settings.html、切到设置页）走通：初始「点击设置」+ × 禁用 → 聚焦变「按下快捷键」→ 按 ⇧⌘H 捕获显示「⇧⌘H」且 × 启用 → Escape 取消还原 → × 清空回初始 → 裸键红框 → 切中文后「按下快捷键 / 点击设置」与「⌃⌥K」正常。真机全局注册与按键切换待验收（需运行应用）。
+
+### 默认 F9；放开裸功能键；定位「Ctrl+B 也存不上」的根因
+
+- 需求（用户提出）：默认显隐快捷键改为 F9；反馈 F9（fn+F9）、裸 B、Ctrl+B 都「无法设置成功」。
+- 根因排查：应用日志（`~/Library/Logs/com.franktappo.app/frank-tappo.log`）最后一条 session start 停在 12-03，且没有本功能加的 `shortcut=` 字段；进程表里还有一个 12-03 启动的旧 dev 实例（`/private/tmp/FrankTappoDev.app`）在跑。设置窗经 Vite 热更新显示的是新前端，Rust 侧却没有 `set_toggle_shortcut` 命令，所以任何组合（包括 Ctrl+B）的 invoke 都会被拒绝并红闪回滚；F9 与裸 B 另外还被「至少一个修饰键」规则拦截。
+- 调整：`settings.rs` 默认值改为 `"F9"`（`serde(default = "default_toggle_shortcut")`：旧配置缺字段即 F9，显式空串仍表示「已清除」，不会被默认值复活）。Rust 校验改为无修饰键时仅允许 F1–F24（`is_function_key` 匹配插件 re-export 的 `Code` 变体）；裸字母仍拒绝——裸键会被系统级吞掉、破坏全局打字。前端同规则：code 匹配 `/^F([1-9]|1[0-9]|2[0-4])$/` 时无修饰键也接受；初始 `current.toggle_shortcut = "F9"` 让加载前与浏览器预览也显示默认值。
+- 验证：`cargo test --lib` 66 项通过（新增 `function_keys_may_be_bound_without_a_modifier`；settings 测试改为断言默认 F9、清空后空串往返保持）；`npm run build` 绿。内置浏览器对 :1420 真实 settings.html 用合成事件驱动状态机：默认显示 F9 → 聚焦变「Press a shortcut」→ 裸 B 红闪拒绝且值不变 → 按住 Ctrl 临时显示 ⌃ → Ctrl+B 捕获显示 ⌃B 并保存 → 裸 F9 捕获保存 → × 清空后 placeholder 回「Click to set」且 × 禁用。真机全局注册与按键切换待验收（需重启 dev 实例让 Rust 重新编译）。
+
+### 快捷键录入：点入即清空待录
+
+- 用户反馈：点击 input 应该直接清空进入录入，「只能靠 × 清空」的交互不对。
+- 调整（`settings.ts`）：focus 时草稿置空、placeholder 变「按下快捷键」，不再预填当前值；blur 仅在本次录入捕获到完整组合时保存，未捕获直接离开保留原值（维持「失焦即保存、未修改则不变」）；× 的禁用状态改由已存储值决定，录入态下仍可一键清除。
+- 验证：`npm run build` 绿；浏览器合成事件 trace：加载显示 F9 → 点入清空且 × 仍可用 → 裸 B 红闪不落值 → 直接离开恢复 F9、不发保存 → Ctrl+B 捕获保存 ⌃B → 再点入直接离开仍显 ⌃B、不重写 → 裸 F9 捕获保存 → Escape 还原 → × 清空后 × 禁用、再次点入为空。
+
+### 修复裸功能键无法保存：拼接出 "+F9" 被 Rust 拒绝
+
+- 现象（用户反馈）：录制 fn+F9 失败；日志（当时无诊断行）只留下五次 `[shortcut] cleared`，即保存失败的旧值回滚。Ctrl+C 当时能成功，说明通路本身是通的。
+- 根因：前端拼接 `shortcutDraft = modifiers.join("+") + "+" + code`，无修饰键时（F1–F24 是唯一允许的裸键）产出 `"+F9"`。显示层 `prettyAccelerator` 会吞掉空 token，所以 UI 看起来是「F9」，实际发给 Rust 的字符串带前导 `+`，解析失败被拒并回滚。
+- 修复：改为 `[...modifiers, event.code.toUpperCase()].join("+")`；顺带在 `set_toggle_shortcut` 增加 `[shortcut] requested "<原始串>"` 与 `[shortcut] rejected "<串>": <原因>` 诊断日志，今后类似问题一眼可查。
+- 验证：`npm run build` 绿；浏览器 trace 显示流程不变；真机需按 fn+F9 后确认日志出现 `requested "F9"` → `registered F9`（待用户复测）。
+
+### 快捷键录入框：宽度缩半 + 编辑态闪烁光标
+
+- 用户反馈：input 太宽，缩小为 1/2；点击编辑后在输入框中间加闪烁光标，更直观。
+- 宽度：`.shortcut-field` 基准从 148px 缩到 74px（正好一半），空闲时按内容用 canvas `measureText` 自适应（74–148px，长组合不被截断；清空态的英文占位符「Click to set」量得 80px，完整显示），录入态固定 140px 容纳光标与提示，宽度切换带 0.16s 过渡。禁用态的 × 由「灰显」改为隐藏并让出右侧 padding——否则 74px 内放不下完整的「点击设置」。
+- 光标：readonly input 没有原生光标，改为录入态（草稿为空时）在输入中央叠加 1.5×13px 暖色竖条 + 「按下快捷键」提示（flex 居中，光标在文字左侧，仿原生输入框），竖条 `1.06s step-end` 无限闪烁；按住修饰键出现临时符号时自动隐藏，避免叠字。
+- 验证：`npm run build` 绿；内置浏览器对 :1420 真实 settings.html 合成事件 trace：空闲 74px → 聚焦 140px + 光标节点显示 + 原生 placeholder 透明 → 按住 Ctrl 光标隐藏（显示 ⌃）→ 松开恢复 → 失焦回 74px → × 清空后 × 隐藏、占位符完整（80px）→ 捕获 ⌃B 保存。光标动画计算样式为 `shortcut-caret-blink 1.06s steps(1)`（隐藏标签页里 `getAnimations()` 为空属不可见伪影）。真机观感待验收。
