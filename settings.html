@@ -300,14 +300,6 @@
                   preserveAspectRatio="xMidYMid meet"
                 />
                 <image
-                  id="character-preview"
-                  x="26.68"
-                  y="83.3"
-                  width="246.64"
-                  height="205.32"
-                  mask="url(#character-preview-mask)"
-                />
-                <image
                   id="character-preview-accessory"
                   x="0"
                   y="0"
@@ -318,6 +310,8 @@
                   hidden
                 />
               </svg>
+              <!-- HTML img instead of <image>: WebKit ignores image-rendering: pixelated on SVG images. -->
+              <img id="character-preview" alt="" />
             </div>
 
             <nav class="menu-bar" role="tablist" aria-label="角色菜单">

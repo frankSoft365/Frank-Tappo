@@ -523,6 +523,7 @@ html:not(.is-windows) .windows-only {
 }
 
 .character-preview {
+  position: relative;
   width: var(--sidebar-width);
   aspect-ratio: 1;
   margin-bottom: 12px;
@@ -538,9 +539,24 @@ html:not(.is-windows) .windows-only {
   pointer-events: none;
 }
 
+/* Same box as the old SVG artwork. Mask percentages follow CSS position rules
+   (relative to area minus image), reproducing the SVG mask's 296x263.45 @ 2,2 placement. */
 #character-preview {
-  image-rendering: pixelated;
+  position: absolute;
+  left: 8.89333%;
+  top: 27.76667%;
+  width: 82.21333%;
+  height: 68.44%;
+  object-fit: contain;
   pointer-events: none;
+  -webkit-mask-image: var(--preview-mask, none);
+  -webkit-mask-size: auto 128.3119%;
+  -webkit-mask-position: 50% 139.8589%;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: var(--preview-mask, none);
+  mask-size: auto 128.3119%;
+  mask-position: 50% 139.8589%;
+  mask-repeat: no-repeat;
 }
 
 #character-preview-accessory {

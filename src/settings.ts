@@ -97,7 +97,7 @@ let creatingSkin = false;
 const characterList = document.querySelector<HTMLElement>("#character-list")!;
 const accessoryList = document.querySelector<HTMLElement>("#accessory-list")!;
 const accessoriesEmpty = document.querySelector<HTMLElement>("#accessories-empty")!;
-const characterPreview = document.querySelector<SVGImageElement>("#character-preview")!;
+const characterPreview = document.querySelector<HTMLImageElement>("#character-preview")!;
 const characterPreviewAccessory = document.querySelector<SVGImageElement>(
   "#character-preview-accessory",
 )!;
@@ -106,6 +106,7 @@ const previewDisc = document.querySelector<SVGImageElement>("#preview-disc")!;
 const previewMaskImage = document.querySelector<SVGImageElement>("#preview-mask-image")!;
 previewDisc.setAttribute("href", previewDiscUrl);
 previewMaskImage.setAttribute("href", previewMaskUrl);
+document.documentElement.style.setProperty("--preview-mask", `url("${previewMaskUrl}")`);
 const menuItems = Array.from(document.querySelectorAll<HTMLButtonElement>(".menu-item"));
 const menuPages: Record<string, HTMLElement> = {
   characters: document.querySelector<HTMLElement>("#menu-page-characters")!,
@@ -257,11 +258,11 @@ function renderCharacters() {
   );
   const activePack = packs.find((pack) => pack.id === active) ?? packs[0];
   if (activePack) {
-    characterPreview.setAttribute("href", activePack.previewUrl);
+    characterPreview.src = activePack.previewUrl;
     characterPreview.style.imageRendering = isUpscaled(activePack) ? "pixelated" : "";
     characterPreviewSvg.setAttribute("aria-label", characterName(activePack, current.resolved));
   } else {
-    characterPreview.removeAttribute("href");
+    characterPreview.removeAttribute("src");
     characterPreviewSvg.setAttribute("aria-label", "");
   }
   characterList.replaceChildren(
