@@ -6,10 +6,17 @@
 
 ![西格莉卡](./src/assets/skins/xigerika/default.png)
 
-- 状态：**0.3.0**（2026-12-01）；重构角色形象动态实现，统一角色资产模型——xigerika 升级为分层（format 1）资产，角色列表仅保留 xigerika、配件列表清空（切换与装配的装载管线保留）；Windows 11 实机验证完成（拖拽、遮挡、日志、不抢前台、全窗口计数），Windows x64 安装包发布至 0.2.6，macOS Apple Silicon 发布 0.3.0 测试版
+- 状态：**0.3.1**（2026-12-06）；新增显示/隐藏桌宠全局快捷键（默认 F9）与创作页角色包单文件导入；0.3.0 起角色资产统一为 format 1 分层模型（仅 xigerika，配件列表清空）；Windows x64 安装包最新为 0.2.6，macOS Apple Silicon 发布 0.3.1
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
+
+## 0.3.1 更新
+
+- 新增显示/隐藏桌宠的全局快捷键：设置页「隐藏桌宠」左侧点入录入框即清空待录、光标闪烁，按下组合键立即记录并全局生效；未改直接离开保留原值。默认 F9，F1–F24 可单独绑定，其它按键需带至少一个修饰键，× 一键清空。
+- 创作页改为「角色包」单文件导入：画师把六张设计稿（完整图、睁眼主体、闭眼主体、常态手臂、左手拍击、右手拍击）按固定文件名打成 ZIP，用户只导入这一个文件即可生成会眨眼、会拍手的角色。选包时即按文件名检查缺层（64MB 上限），创建时校验同一画布、睁眼/闭眼有差异并自动裁剪，创建成功后自动切换新角色；已存在的用户角色不受影响。
+- macOS 安装包：`Frank.Tappo_0.3.1_aarch64.dmg`（4,569,368 字节，SHA-256 `b6f720263929984f3ec99dcee6d798bb434e1dac7105caa0c2352aa9cfe4dcef`）。
+- Windows：本版暂未构建 0.3.1 安装包，Windows 用户继续使用 0.2.6。
 
 ## 0.3.0 更新
 
@@ -48,8 +55,8 @@
 
 ### Apple Silicon Mac
 
-- 安装包（0.2.6）：`Frank.Tappo_0.2.6_aarch64.dmg`（4,741,553 字节，SHA-256 `5697b2b5a301aea20ad1184fe63af88ad4b3e0495cec20dedb3bf1c99dbeb785`），仅适用于 M 系列芯片 Mac。
-- GitHub Release：[v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6)（DMG/EXE 资产同名，下载显示时空格会被规范成点号）。
+- 安装包（0.3.1）：`Frank.Tappo_0.3.1_aarch64.dmg`（4,569,368 字节，SHA-256 `b6f720263929984f3ec99dcee6d798bb434e1dac7105caa0c2352aa9cfe4dcef`），仅适用于 M 系列芯片 Mac。
+- GitHub Release：[v0.3.1](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.1)（GitHub 展示资产名时会把空格规范成点号）。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
@@ -58,6 +65,7 @@
 ### Windows 10/11 x64
 
 - 安装包（0.2.6）：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），从 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.2.6。
+- 0.3.1 本次未构建 Windows 安装包；Windows 用户请继续使用 0.2.6。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。

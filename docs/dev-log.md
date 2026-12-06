@@ -534,3 +534,11 @@
 - 前端：单导入区只收 ZIP（`.zip`），选中后读取字节并调 inspect——齐全时显示「已识别 6 张图层」+「包名 · 大小」胶囊，缺层时红字按文件名列出；名称按包名去扩展名预填。创建成功仍走 `set_skin → render → 切到角色页`。旧的六槽逐个上传入口下线；已落盘的旧用户包仍能被 `list_user_skins` 读出。
 - 边界：同日先后误解过需求（先做了「单张 PNG 生成静态角色」），经用户澄清后回退为角色包方案；单图静态角色不复存在。
 - 验证：`cargo test --lib` 69 项通过（恢复原六图用例，新增 ZIP：根目录/套文件夹+杂项文件、缺层、重名、非 ZIP 用例）；真实素材（xigerika 六层 459×401）跑通手工管线测试；`npm run build` 绿；内置浏览器对 :1420 真实 settings.html 用 DataTransfer 注入 `初雪.zip`：进入已就绪态、提示「All 6 layers found」（浏览器环境无 Tauri，跳过 Rust 检查属预期）、名称预填「初雪」、创建按钮启用；注入 `hero.png`：提示不是可用角色包、按钮禁用。新二进制换入 `/private/tmp/FrankTappoDev.app` 同证书重签后重启（PID 73480，日志 `input_monitoring=true`、`shortcut=F9`，TCC 授权保持）。真机导入→创建→自动切换待验收。
+
+### 0.3.1 发布
+
+- 需求（用户提出）：「发布新版本为0.3.1」。0.3.1 覆盖本日两块已验收功能：显隐桌宠全局快捷键（默认 F9）与创作页角色包 ZIP 单文件导入。
+- 版本号六处同步为 0.3.1：`package.json`、`package-lock.json`（2 处）、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`（frank-tappo 包）、`src-tauri/tauri.conf.json`、`src/settings.ts` 的 `FALLBACK_VERSION`；提交 `chore: bump version to 0.3.1`。
+- 构建：`APPLE_SIGNING_IDENTITY="Apple Development: frankzhen2025@outlook.com (229C85AXHC)" npx tauri build --bundles dmg`（exit 0）。产物 `src-tauri/target/release/bundle/dmg/Frank Tappo_0.3.1_aarch64.dmg`：4,569,368 字节，SHA-256 `b6f720263929984f3ec99dcee6d798bb434e1dac7105caa0c2352aa9cfe4dcef`；`hdiutil verify` 结果 VALID。
+- 包内校验（挂载 DMG 后）：`CFBundleShortVersionString` 为 0.3.1；arm64 单架构；`codesign --verify --deep --strict` 通过（valid on disk / satisfies its Designated Requirement），hardened runtime（flags=0x10000(runtime)），TeamIdentifier GML6M83HDT。仍为 Apple Development 签名、未公证。未替换 `/Applications/Frank Tappo.app`，也未启动打包实例。
+- 发布：GitHub Release `v0.3.1` 附上述 DMG。Windows 安装包无法在 macOS 上构建，本版未附 EXE；README 与 Release 说明均注明 Windows 最新仍为 0.2.6。
