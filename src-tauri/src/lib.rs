@@ -1,3 +1,4 @@
+mod autostart;
 mod input;
 mod permissions;
 mod settings;
@@ -1082,6 +1083,34 @@ fn set_drag_disabled(app: AppHandle, disabled: bool) -> Result<settings::Setting
 }
 
 #[tauri::command]
+fn set_auto_start(app: AppHandle, enabled: bool) -> Result<settings::SettingsView, String> {
+    let state = app.state::<SettingsState>();
+    let previous = state.0.lock().unwrap().auto_start;
+    if previous == enabled {
+        return Ok(settings::view(&state.0.lock().unwrap()));
+    }
+
+    // Register or remove the login entry before persisting, so a refused
+    // operation leaves the switch where it was.
+    autostart::set(enabled)?;
+    let mut guard = state.0.lock().unwrap();
+    guard.auto_start = enabled;
+    if let Err(error) = settings::save(&app, &guard) {
+        drop(guard);
+        if let Err(restore) = autostart::set(previous) {
+            log_line(&format!(
+                "[autostart] failed to restore the previous state: {restore}"
+            ));
+        }
+        return Err(error);
+    }
+    let view = settings::view(&guard);
+    drop(guard);
+    let _ = app.emit("settings:changed", view.clone());
+    Ok(view)
+}
+
+#[tauri::command]
 fn set_taskbar_icon(app: AppHandle, enabled: bool) -> Result<settings::SettingsView, String> {
     let state = app.state::<SettingsState>();
     let mut guard = state.0.lock().unwrap();
@@ -1797,6 +1826,13 @@ pub fn run() {
             let initial_taskbar_icon = settings.taskbar_icon;
             app.manage(SettingsState(Mutex::new(settings.clone())));
 
+            if let Err(error) = autostart::reconcile(settings.auto_start) {
+                log_line(&format!(
+                    "[autostart] failed to apply auto_start={}: {error}",
+                    settings.auto_start
+                ));
+            }
+
             if !settings.toggle_shortcut.is_empty() {
                 if let Err(error) = apply_toggle_shortcut(app.handle(), &settings.toggle_shortcut) {
                     log_line(&format!(
@@ -1828,7 +1864,7 @@ pub fn run() {
                 .map(|factor| factor.to_string())
                 .unwrap_or_else(|| String::from("?"));
             log_line(&format!(
-                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} shortcut={} taskbar_icon={} | elevated={elevated} | exe={}",
+                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} shortcut={} taskbar_icon={} auto_start={} | elevated={elevated} | exe={}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -1838,6 +1874,7 @@ pub fn run() {
                 settings.hidden,
                 settings.toggle_shortcut,
                 settings.taskbar_icon,
+                settings.auto_start,
                 std::env::current_exe()
                     .map(|path| path.display().to_string())
                     .unwrap_or_default(),
@@ -1961,6 +1998,7 @@ pub fn run() {
             set_accessory,
             set_drag_disabled,
             set_taskbar_icon,
+            set_auto_start,
             set_pet_hidden,
             set_toggle_shortcut,
             preview_opacity,

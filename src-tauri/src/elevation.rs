@@ -93,7 +93,7 @@ fn escape_xml(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-pub fn task_xml(executable: &str, user_sid: &str) -> String {
+pub fn task_xml(executable: &str, user_sid: &str, logon_enabled: bool) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -120,6 +120,7 @@ pub fn task_xml(executable: &str, user_sid: &str) -> String {
   </Settings>
   <Triggers>
     <LogonTrigger>
+      <Enabled>{logon_enabled}</Enabled>
       <Delay>PT5S</Delay>
     </LogonTrigger>
   </Triggers>
@@ -133,6 +134,7 @@ pub fn task_xml(executable: &str, user_sid: &str) -> String {
         task = escape_xml(&task_full_name()),
         sid = escape_xml(user_sid),
         command = escape_xml(executable),
+        logon_enabled = logon_enabled,
     )
 }
 
@@ -195,7 +197,7 @@ pub fn create_task(executable: &Path) -> Result<(), String> {
         .to_str()
         .ok_or("the executable path is not valid UTF-8")?;
     let path = std::env::temp_dir().join(format!("frank-tappo-task-{}.xml", std::process::id()));
-    write_task_xml(&path, &task_xml(executable, &sid))?;
+    write_task_xml(&path, &task_xml(executable, &sid, true))?;
     let parameters = format!(
         "/create /tn \"{}\" /xml \"{}\" /f",
         task_full_name(),
@@ -251,6 +253,66 @@ pub fn task_matches(executable: &Path) -> bool {
     }
 }
 
+/// Reads whether the task's logon trigger is enabled, if the task exists.
+fn query_logon_enabled() -> Option<bool> {
+    let script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; \
+                  $ErrorActionPreference='SilentlyContinue'; \
+                  $t=Get-ScheduledTask -TaskPath '\\FrankTappo\\' -TaskName 'FrankTappo'; \
+                  if ($t -and $t.Triggers.Count -gt 0) { $t.Triggers[0].Enabled }";
+    let output = hidden_command("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(line.eq_ignore_ascii_case("true"))
+}
+
+/// Enables or disables the existing task's logon trigger, keeping the task
+/// itself registered: manual launches still hand over through `/run`, and a
+/// disabled trigger simply means no launch at login.
+///
+/// The trigger lives in the task XML (Task Scheduler has no trigger-level
+/// enable switch on the command line), so this rewrites the task with
+/// `schtasks /create /f`. That needs the already-elevated instance; a limited
+/// process gets an error rather than a UAC prompt mid-toggle.
+pub fn apply_logon_trigger(enabled: bool) -> Result<(), String> {
+    if query_logon_enabled() == Some(enabled) {
+        return Ok(());
+    }
+    if !is_elevated() {
+        return Err(String::from(
+            "changing launch at login requires the elevated instance",
+        ));
+    }
+    let sid = current_sid().ok_or("cannot read the current user SID")?;
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let executable = executable
+        .to_str()
+        .ok_or("the executable path is not valid UTF-8")?;
+    let path = std::env::temp_dir().join(format!("frank-tappo-task-{}.xml", std::process::id()));
+    write_task_xml(&path, &task_xml(executable, &sid, enabled))?;
+    let output = hidden_command("schtasks.exe")
+        .arg("/create")
+        .arg("/tn")
+        .arg(task_full_name())
+        .arg("/xml")
+        .arg(&path)
+        .arg("/f")
+        .output();
+    let _ = std::fs::remove_file(&path);
+    let output = output.map_err(|error| error.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "schtasks /create exited with {:?}: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
 /// Hands a limited launch over to the scheduled task before this process can
 /// build anything: once the window from `tauri.conf.json` exists, WebView2
 /// joins its browser process to the shared EBWebView user-data folder, and a
@@ -295,10 +357,11 @@ mod tests {
 
     #[test]
     fn task_xml_carries_the_silent_elevation_contract() {
-        let xml = task_xml("C:\\Users\\someone\\Frank Tappo\\frank-tappo.exe", SID);
+        let xml = task_xml("C:\\Users\\someone\\Frank Tappo\\frank-tappo.exe", SID, true);
         assert!(xml.contains("<UserId>S-1-5-21-3623097615-2234300441-3304291409-1001</UserId>"));
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
         assert!(xml.contains("<LogonType>InteractiveToken</LogonType>"));
+        assert!(xml.contains("<Enabled>true</Enabled>"));
         assert!(xml.contains("<Delay>PT5S</Delay>"));
         assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
         assert!(xml.contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"));
@@ -309,15 +372,23 @@ mod tests {
     }
 
     #[test]
+    fn disabled_startup_keeps_the_task_but_turns_off_the_logon_trigger() {
+        let xml = task_xml("C:\\Frank Tappo\\frank-tappo.exe", SID, false);
+        assert!(xml.contains("<Enabled>false</Enabled>"));
+        assert!(xml.contains("<Exec>"));
+        assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
+    }
+
+    #[test]
     fn task_xml_escapes_the_executable_path() {
-        let xml = task_xml("C:\\odd & <name>\\\"quoted\"\\pet.exe", SID);
+        let xml = task_xml("C:\\odd & <name>\\\"quoted\"\\pet.exe", SID, true);
         assert!(xml.contains("C:\\odd &amp; &lt;name&gt;\\&quot;quoted&quot;\\pet.exe"));
         assert!(!xml.contains("<name>"));
     }
 
     #[test]
     fn unicode_paths_survive_the_xml_skeleton() {
-        let xml = task_xml("C:\\Users\\朕\\Desktop\\Frank-Tappo\\frank-tappo.exe", SID);
+        let xml = task_xml("C:\\Users\\朕\\Desktop\\Frank-Tappo\\frank-tappo.exe", SID, true);
         assert!(xml.contains("C:\\Users\\朕\\Desktop\\Frank-Tappo\\frank-tappo.exe"));
     }
 }

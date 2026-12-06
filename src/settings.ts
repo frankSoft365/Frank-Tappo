@@ -54,6 +54,7 @@ type SettingsView = {
   hidden: boolean;
   opacity: number;
   taskbar_icon: boolean;
+  auto_start: boolean;
   toggle_shortcut: string;
 };
 
@@ -70,6 +71,7 @@ const shortcutInput = document.querySelector<HTMLInputElement>("#toggle-shortcut
 const shortcutClear = document.querySelector<HTMLButtonElement>("#toggle-shortcut-clear")!;
 const shortcutField = document.querySelector<HTMLElement>(".shortcut-field")!;
 const taskbarIconInput = document.querySelector<HTMLInputElement>("#taskbar-icon")!;
+const autoStartInput = document.querySelector<HTMLInputElement>("#auto-start")!;
 const opacityInput = document.querySelector<HTMLInputElement>("#opacity")!;
 const opacityValue = document.querySelector<HTMLElement>("#opacity-value")!;
 const currentVersion = document.querySelector<HTMLElement>("#current-version")!;
@@ -136,6 +138,7 @@ let current: SettingsView = {
   hidden: false,
   opacity: 1,
   taskbar_icon: false,
+  auto_start: true,
   toggle_shortcut: "F9",
 };
 let previewFrame: number | undefined;
@@ -494,6 +497,7 @@ function render(view: SettingsView) {
   dragDisabledInput.checked = view.drag_disabled;
   hidePetInput.checked = view.hidden;
   taskbarIconInput.checked = view.taskbar_icon;
+  autoStartInput.checked = view.auto_start;
   renderShortcut();
   const opacityPercent = Math.round(view.opacity * 100);
   opacityInput.value = String(opacityPercent);
@@ -540,6 +544,19 @@ async function changeTaskbarIcon(enabled: boolean) {
     render(await invoke<SettingsView>("set_taskbar_icon", { enabled }));
   } catch (error) {
     console.warn("failed to update taskbar icon", error);
+    render(current);
+  }
+}
+
+async function changeAutoStart(enabled: boolean) {
+  if (!isTauri) {
+    render({ ...current, auto_start: enabled });
+    return;
+  }
+  try {
+    render(await invoke<SettingsView>("set_auto_start", { enabled }));
+  } catch (error) {
+    console.warn("failed to update launch at login", error);
     render(current);
   }
 }
@@ -1135,6 +1152,7 @@ hidePetInput.addEventListener("change", () => void changePetHidden(hidePetInput.
 taskbarIconInput.addEventListener("change", () =>
   void changeTaskbarIcon(taskbarIconInput.checked),
 );
+autoStartInput.addEventListener("change", () => void changeAutoStart(autoStartInput.checked));
 opacityInput.addEventListener("input", previewOpacity);
 opacityInput.addEventListener("change", () => void saveOpacity());
 

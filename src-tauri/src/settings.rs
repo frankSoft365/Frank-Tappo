@@ -39,6 +39,8 @@ pub struct Settings {
     pub opacity: f64,
     #[serde(default)]
     pub taskbar_icon: bool,
+    #[serde(default = "default_auto_start")]
+    pub auto_start: bool,
     #[serde(default = "default_toggle_shortcut")]
     pub toggle_shortcut: String,
 }
@@ -59,6 +61,10 @@ fn default_opacity() -> f64 {
     OPACITY_DEFAULT
 }
 
+fn default_auto_start() -> bool {
+    true
+}
+
 fn default_toggle_shortcut() -> String {
     "F9".into()
 }
@@ -74,6 +80,7 @@ impl Default for Settings {
             hidden: false,
             opacity: OPACITY_DEFAULT,
             taskbar_icon: false,
+            auto_start: default_auto_start(),
             toggle_shortcut: default_toggle_shortcut(),
         }
     }
@@ -92,6 +99,7 @@ pub struct SettingsView {
     pub hidden: bool,
     pub opacity: f64,
     pub taskbar_icon: bool,
+    pub auto_start: bool,
     pub toggle_shortcut: String,
 }
 
@@ -123,6 +131,7 @@ pub fn view(settings: &Settings) -> SettingsView {
         hidden: settings.hidden,
         opacity: normalize_opacity(settings.opacity),
         taskbar_icon: settings.taskbar_icon,
+        auto_start: settings.auto_start,
         toggle_shortcut: settings.toggle_shortcut.clone(),
     }
 }
@@ -216,6 +225,23 @@ mod tests {
         let saved = serde_json::to_string(&settings).unwrap();
         let loaded: Settings = serde_json::from_str(&saved).unwrap();
         assert_eq!(view(&loaded).accessory, "dragon");
+    }
+
+    #[test]
+    fn auto_start_defaults_to_on_and_survives_round_trip() {
+        let old: Settings = serde_json::from_str(
+            r#"{"language":"system","skin":"xigerika","scale":0.4}"#,
+        )
+        .unwrap();
+        assert!(old.auto_start);
+
+        let settings = Settings {
+            auto_start: false,
+            ..Settings::default()
+        };
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!loaded.auto_start);
     }
 
     #[test]
