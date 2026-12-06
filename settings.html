@@ -152,15 +152,15 @@
                   <span id="hide-pet-label" data-i18n="settings.hidePet">隐藏桌宠</span>
                 </span>
                 <span class="shortcut-field">
-                  <input
+                  <div
                     id="toggle-shortcut"
                     class="shortcut-input"
-                    type="text"
-                    readonly
-                    placeholder="点击设置"
+                    role="button"
+                    tabindex="0"
+                    data-placeholder="点击设置"
                     data-i18n-aria-label="settings.shortcut.label"
                     aria-label="显示或隐藏桌宠的快捷键"
-                  />
+                  ></div>
                   <button
                     id="toggle-shortcut-clear"
                     class="shortcut-clear"
@@ -173,7 +173,7 @@
                   </button>
                   <span class="shortcut-ghost" aria-hidden="true">
                     <span class="shortcut-caret"></span>
-                    <span data-i18n="settings.shortcut.listening">按下快捷键</span>
+                    <span id="shortcut-hint" data-i18n="settings.shortcut.listening">按下快捷键</span>
                   </span>
                 </span>
                 <input
@@ -183,6 +183,7 @@
                   aria-labelledby="hide-pet-label"
                 />
               </div>
+              <p id="shortcut-status" class="shortcut-status" hidden></p>
 
               <div class="option option-switch option-static windows-only">
                 <span class="option-text">

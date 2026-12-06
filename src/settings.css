@@ -336,9 +336,15 @@ html:not(.is-windows) .windows-only {
   transition: width 0.16s ease;
 }
 
-/* Out-specifies the 15px square rule that .option input applies to every input. */
+/* Out-specifies the 15px square rule that .option input applies to every input.
+   This is a non-editable div on purpose: a readonly input still shows a native
+   caret in WebView2 and lets the IME claim the keydowns, which broke recording
+   on Windows. */
 .shortcut-field .shortcut-input {
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 26px;
   padding: 0 24px 0 10px;
@@ -349,12 +355,18 @@ html:not(.is-windows) .windows-only {
   font: inherit;
   font-size: 12px;
   text-align: center;
-  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: default;
+  user-select: none;
 }
 
-.shortcut-input::placeholder {
+/* Placeholder for the div; recording mode replaces it with the ghost hint. */
+.shortcut-input:empty::before {
+  content: attr(data-placeholder);
   color: #b6a294;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The disabled × is hidden (and its padding freed) so the narrowed field can
@@ -387,8 +399,19 @@ html:not(.is-windows) .windows-only {
   display: flex;
 }
 
-.shortcut-field.shortcut-recording .shortcut-input::placeholder {
-  color: transparent;
+/* Registration can fail after the field already blurred (the key is held by
+   another app); keep the ghost visible for the notice, without the caret. */
+.shortcut-field.shortcut-warning .shortcut-ghost {
+  display: flex;
+  color: #b4553f;
+}
+
+.shortcut-field.shortcut-warning .shortcut-caret {
+  display: none;
+}
+
+.shortcut-field.shortcut-recording .shortcut-input::before {
+  content: none;
 }
 
 .shortcut-caret {
@@ -469,6 +492,14 @@ html:not(.is-windows) .windows-only {
   font-size: 11px;
   line-height: 1.6;
   color: #94827a;
+}
+
+/* Persistent warning under the hide-pet row while its binding is dead. */
+.shortcut-status {
+  margin: -2px 10px 8px;
+  color: #b4553f;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .size-row {
@@ -1440,4 +1471,193 @@ html:not(.is-windows) .windows-only {
   font-size: 10.5px;
   letter-spacing: 0.3px;
   text-align: center;
+}
+/* ---- Responsive layout ---------------------------------------------------
+   The window now starts at a fraction of the monitor work area, so the panel
+   has to hold up from ~600px (small laptop or 140% text scaling) up to wide
+   desktop windows. */
+
+/* Keep the card column readable on large windows instead of stretching the
+   switches and rows edge to edge. */
+@media (min-width: 1040px) {
+  .page {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+}
+
+/* The initial window follows the monitor size; on wide windows the type and
+   controls step up together so labels do not look miniature next to the panel
+   (the 880px design size keeps its original proportions on macOS/smaller
+   screens). */
+@media (min-width: 1040px) {
+  .brand {
+    font-size: 16px;
+  }
+
+  .tab {
+    gap: 10px;
+    padding: 13px 14px;
+    font-size: 19px;
+  }
+
+  .tab-icon {
+    width: 21px;
+    height: 21px;
+  }
+
+  h2 {
+    font-size: 15px;
+  }
+
+  .card {
+    padding: 18px;
+  }
+
+  .option {
+    gap: 12px;
+    padding: 10px 12px;
+  }
+
+  .option input {
+    width: 17px;
+    height: 17px;
+  }
+
+  .option-text {
+    font-size: 15px;
+  }
+
+  .option-text small {
+    font-size: 12.5px;
+  }
+
+  .shortcut-field .shortcut-input {
+    height: 30px;
+    font-size: 14px;
+  }
+
+  .shortcut-ghost {
+    font-size: 14px;
+  }
+
+  .shortcut-caret {
+    height: 15px;
+  }
+
+  .shortcut-clear {
+    width: 20px;
+    height: 20px;
+    font-size: 13px;
+  }
+
+  .note {
+    font-size: 12.5px;
+  }
+
+  .shortcut-status {
+    font-size: 12.5px;
+  }
+
+  .slider-label {
+    font-size: 15px;
+  }
+
+  .size-value {
+    font-size: 13.5px;
+  }
+
+  .menu-item {
+    font-size: 14.5px;
+  }
+
+  .character-name,
+  .accessory-name {
+    font-size: 14.5px;
+  }
+
+  .create-intro .create-lead {
+    font-size: 13px;
+  }
+
+  .draft-hint {
+    font-size: 12px;
+  }
+
+  .create-name {
+    height: 32px;
+    font-size: 13.5px;
+  }
+
+  .create-button,
+  .logs-button,
+  .update-button {
+    font-size: 14.5px;
+  }
+
+  .update-label {
+    font-size: 15px;
+  }
+
+  .update-status {
+    font-size: 12.5px;
+  }
+
+  .legal-copyright,
+  .legal-link,
+  .legal-email {
+    font-size: 12px;
+  }
+
+  .modal-title {
+    font-size: 22px;
+  }
+
+  .modal-intro {
+    font-size: 13px;
+  }
+
+  .modal-section {
+    font-size: 16px;
+  }
+
+  .license-table {
+    font-size: 13.5px;
+  }
+
+  .about-body {
+    font-size: 13.5px;
+  }
+}
+
+/* Narrow windows: slim sidebar and tighter gutters so option rows keep their
+   room; the tab labels still fit next to the icons. */
+@media (max-width: 720px) {
+  .panel {
+    --sidebar-width: 132px;
+  }
+
+  .sidebar {
+    padding: 12px 8px 10px;
+  }
+
+  .brand {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  .tab {
+    gap: 7px;
+    padding: 10px 8px;
+    font-size: 15px;
+  }
+
+  .content {
+    padding: 0 12px 12px;
+  }
+
+  .pages {
+    margin-right: -12px;
+    padding-right: 12px;
+  }
 }
