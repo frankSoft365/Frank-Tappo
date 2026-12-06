@@ -39,6 +39,8 @@ pub struct Settings {
     pub opacity: f64,
     #[serde(default)]
     pub taskbar_icon: bool,
+    #[serde(default = "default_toggle_shortcut")]
+    pub toggle_shortcut: String,
 }
 
 fn default_language() -> String {
@@ -57,6 +59,10 @@ fn default_opacity() -> f64 {
     OPACITY_DEFAULT
 }
 
+fn default_toggle_shortcut() -> String {
+    "F9".into()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -68,6 +74,7 @@ impl Default for Settings {
             hidden: false,
             opacity: OPACITY_DEFAULT,
             taskbar_icon: false,
+            toggle_shortcut: default_toggle_shortcut(),
         }
     }
 }
@@ -85,6 +92,7 @@ pub struct SettingsView {
     pub hidden: bool,
     pub opacity: f64,
     pub taskbar_icon: bool,
+    pub toggle_shortcut: String,
 }
 
 pub fn system_language() -> &'static str {
@@ -115,6 +123,7 @@ pub fn view(settings: &Settings) -> SettingsView {
         hidden: settings.hidden,
         opacity: normalize_opacity(settings.opacity),
         taskbar_icon: settings.taskbar_icon,
+        toggle_shortcut: settings.toggle_shortcut.clone(),
     }
 }
 
@@ -207,6 +216,31 @@ mod tests {
         let saved = serde_json::to_string(&settings).unwrap();
         let loaded: Settings = serde_json::from_str(&saved).unwrap();
         assert_eq!(view(&loaded).accessory, "dragon");
+    }
+
+    #[test]
+    fn toggle_shortcut_defaults_to_f9_and_clearing_survives_round_trip() {
+        let old: Settings = serde_json::from_str(
+            r#"{"language":"system","skin":"xigerika","scale":0.4}"#,
+        )
+        .unwrap();
+        assert_eq!(view(&old).toggle_shortcut, "F9");
+
+        let settings = Settings {
+            toggle_shortcut: "Super+Shift+H".into(),
+            ..Settings::default()
+        };
+        let saved = serde_json::to_string(&settings).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(view(&loaded).toggle_shortcut, "Super+Shift+H");
+
+        let cleared = Settings {
+            toggle_shortcut: String::new(),
+            ..Settings::default()
+        };
+        let saved = serde_json::to_string(&cleared).unwrap();
+        let loaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert_eq!(view(&loaded).toggle_shortcut, "");
     }
 
     #[test]

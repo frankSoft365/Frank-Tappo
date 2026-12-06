@@ -16,7 +16,8 @@ const isTauri = "__TAURI_INTERNALS__" in window;
 if (import.meta.env.DEV) {
   document.documentElement.classList.add("dev-build");
 }
-if (/Windows/.test(navigator.userAgent)) {
+const isWindows = /Windows/.test(navigator.userAgent);
+if (isWindows) {
   document.documentElement.classList.add("is-windows");
 }
 const DEFAULT_SCALE = 0.4;
@@ -53,6 +54,7 @@ type SettingsView = {
   hidden: boolean;
   opacity: number;
   taskbar_icon: boolean;
+  toggle_shortcut: string;
 };
 
 type PageId = "general" | "characters" | "create";
@@ -64,6 +66,9 @@ const scaleInput = document.querySelector<HTMLInputElement>("#scale")!;
 const scaleValue = document.querySelector<HTMLElement>("#scale-value")!;
 const dragDisabledInput = document.querySelector<HTMLInputElement>("#drag-disabled")!;
 const hidePetInput = document.querySelector<HTMLInputElement>("#hide-pet")!;
+const shortcutInput = document.querySelector<HTMLInputElement>("#toggle-shortcut")!;
+const shortcutClear = document.querySelector<HTMLButtonElement>("#toggle-shortcut-clear")!;
+const shortcutField = document.querySelector<HTMLElement>(".shortcut-field")!;
 const taskbarIconInput = document.querySelector<HTMLInputElement>("#taskbar-icon")!;
 const opacityInput = document.querySelector<HTMLInputElement>("#opacity")!;
 const opacityValue = document.querySelector<HTMLElement>("#opacity-value")!;
@@ -125,6 +130,7 @@ let current: SettingsView = {
   hidden: false,
   opacity: 1,
   taskbar_icon: false,
+  toggle_shortcut: "F9",
 };
 let previewFrame: number | undefined;
 let pendingScale: { scale: number; save: boolean } | undefined;
@@ -482,6 +488,7 @@ function render(view: SettingsView) {
   dragDisabledInput.checked = view.drag_disabled;
   hidePetInput.checked = view.hidden;
   taskbarIconInput.checked = view.taskbar_icon;
+  renderShortcut();
   const opacityPercent = Math.round(view.opacity * 100);
   opacityInput.value = String(opacityPercent);
   opacityValue.textContent = `${opacityPercent}%`;
@@ -530,6 +537,238 @@ async function changeTaskbarIcon(enabled: boolean) {
     render(current);
   }
 }
+
+// ---- Toggle shortcut recorder ----
+// Accelerators are stored canonically as modifier tokens in a fixed order plus
+// the uppercased KeyboardEvent.code ("Ctrl+Shift+KEYH"); the Rust side parses
+// the same grammar through global-hotkey before registering it. F1-F24 may be
+// bound without a modifier (F9 is the default); other bare keys are rejected
+// because they would swallow typing system-wide. Focusing empties the field
+// for a fresh capture; leaving without capturing keeps the stored value, so ×
+// stays the only way to actually clear it.
+
+const FUNCTION_KEY_CODE = /^F([1-9]|1[0-9]|2[0-4])$/;
+
+const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
+const MAC_MODIFIER_LABELS: Record<string, string> = {
+  Ctrl: "⌃",
+  Alt: "⌥",
+  Shift: "⇧",
+  Super: "⌘",
+};
+const WINDOWS_MODIFIER_LABELS: Record<string, string> = {
+  Ctrl: "Ctrl",
+  Alt: "Alt",
+  Shift: "Shift",
+  Super: "Win",
+};
+const KEY_LABELS: Record<string, string> = {
+  SPACE: "Space",
+  ENTER: "Enter",
+  TAB: "Tab",
+  BACKSPACE: "Backspace",
+  DELETE: "Delete",
+  ESCAPE: "Esc",
+  HOME: "Home",
+  END: "End",
+  PAGEUP: "PageUp",
+  PAGEDOWN: "PageDown",
+  INSERT: "Insert",
+  ARROWUP: "↑",
+  ARROWDOWN: "↓",
+  ARROWLEFT: "←",
+  ARROWRIGHT: "→",
+  MINUS: "-",
+  EQUAL: "=",
+  BACKQUOTE: "`",
+  BRACKETLEFT: "[",
+  BRACKETRIGHT: "]",
+  BACKSLASH: "\\",
+  SEMICOLON: ";",
+  QUOTE: "'",
+  COMMA: ",",
+  PERIOD: ".",
+  SLASH: "/",
+};
+
+let shortcutEditing = false;
+let shortcutDraft = "";
+let shortcutSaveInFlight = false;
+let shortcutSavePending: string | undefined;
+let shortcutFlashTimer: number | undefined;
+
+function heldModifiers(event: KeyboardEvent): string[] {
+  const modifiers: string[] = [];
+  if (event.ctrlKey) modifiers.push("Ctrl");
+  if (event.altKey) modifiers.push("Alt");
+  if (event.shiftKey) modifiers.push("Shift");
+  if (event.metaKey) modifiers.push("Super");
+  return modifiers;
+}
+
+function keyLabel(token: string): string {
+  if (/^KEY[A-Z]$/.test(token)) return token.slice(3);
+  if (/^DIGIT[0-9]$/.test(token)) return token.slice(5);
+  if (/^NUMPAD[0-9]$/.test(token)) return `Num ${token.slice(6)}`;
+  return KEY_LABELS[token] ?? token;
+}
+
+function prettyAccelerator(accelerator: string): string {
+  if (!accelerator) return "";
+  const tokens = accelerator.split("+");
+  const key = tokens.pop() ?? "";
+  return isWindows
+    ? [...tokens.map((token) => WINDOWS_MODIFIER_LABELS[token] ?? token), keyLabel(key)].join("+")
+    : `${tokens.map((token) => MAC_MODIFIER_LABELS[token] ?? token).join("")}${keyLabel(key)}`;
+}
+
+function prettyModifiers(modifiers: string[]): string {
+  return isWindows
+    ? modifiers.join("+")
+    : modifiers.map((token) => MAC_MODIFIER_LABELS[token] ?? token).join("");
+}
+
+const SHORTCUT_WIDTH_MIN = 74;
+const SHORTCUT_WIDTH_MAX = 148;
+const SHORTCUT_WIDTH_RECORDING = 140;
+let shortcutMeasure: CanvasRenderingContext2D | null = null;
+
+// The idle field hugs its content (half the old fixed width) and only grows
+// for long combos; recording widens it so the caret and hint fit comfortably.
+function shortcutFieldWidth(text: string, emptyText: string): number {
+  if (shortcutEditing) return SHORTCUT_WIDTH_RECORDING;
+  if (!shortcutMeasure) shortcutMeasure = document.createElement("canvas").getContext("2d");
+  if (!shortcutMeasure) return SHORTCUT_WIDTH_MIN;
+  const style = getComputedStyle(shortcutInput);
+  shortcutMeasure.font = style.font || `${style.fontSize} ${style.fontFamily}`;
+  const measured = shortcutMeasure.measureText(text === "" ? emptyText : text).width;
+  const chrome = text === "" ? 24 : 38; // borders and paddings around the ×
+  return Math.min(
+    SHORTCUT_WIDTH_MAX,
+    Math.max(SHORTCUT_WIDTH_MIN, Math.ceil(measured + chrome)),
+  );
+}
+
+function syncShortcutRecording() {
+  shortcutField.classList.toggle(
+    "shortcut-recording",
+    shortcutEditing && shortcutInput.value === "",
+  );
+}
+
+function renderShortcut() {
+  const value = shortcutEditing ? shortcutDraft : current.toggle_shortcut;
+  const text = prettyAccelerator(value);
+  const placeholder = translate(
+    current.resolved,
+    shortcutEditing ? "settings.shortcut.listening" : "settings.shortcut.idle",
+  );
+  shortcutInput.value = text;
+  shortcutInput.placeholder = placeholder;
+  shortcutClear.disabled = current.toggle_shortcut === "";
+  shortcutField.classList.toggle("shortcut-no-clear", current.toggle_shortcut === "");
+  shortcutField.style.width = `${shortcutFieldWidth(text, placeholder)}px`;
+  syncShortcutRecording();
+}
+
+function flashShortcutError() {
+  shortcutInput.classList.remove("shortcut-error");
+  void shortcutInput.offsetWidth;
+  shortcutInput.classList.add("shortcut-error");
+  window.clearTimeout(shortcutFlashTimer);
+  shortcutFlashTimer = window.setTimeout(
+    () => shortcutInput.classList.remove("shortcut-error"),
+    900,
+  );
+}
+
+async function saveShortcut(accelerator: string) {
+  shortcutSavePending = accelerator;
+  if (shortcutSaveInFlight) return;
+  shortcutSaveInFlight = true;
+  try {
+    while (shortcutSavePending !== undefined) {
+      const next = shortcutSavePending;
+      shortcutSavePending = undefined;
+      if (next === current.toggle_shortcut) continue;
+      const before = current.toggle_shortcut;
+      // Show the new binding right away; a rejected registration reverts it.
+      render({ ...current, toggle_shortcut: next });
+      if (!isTauri) continue;
+      try {
+        render(await invoke<SettingsView>("set_toggle_shortcut", { shortcut: next }));
+      } catch (error) {
+        console.warn("failed to set toggle shortcut", error);
+        flashShortcutError();
+        render({ ...current, toggle_shortcut: before });
+      }
+    }
+  } finally {
+    shortcutSaveInFlight = false;
+  }
+}
+
+shortcutInput.addEventListener("focus", () => {
+  shortcutEditing = true;
+  shortcutDraft = "";
+  renderShortcut();
+});
+
+shortcutInput.addEventListener("blur", () => {
+  if (!shortcutEditing) return;
+  shortcutEditing = false;
+  const next = shortcutDraft;
+  renderShortcut();
+  if (next !== "" && next !== current.toggle_shortcut) void saveShortcut(next);
+});
+
+shortcutInput.addEventListener("keydown", (event) => {
+  if (!shortcutEditing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    shortcutEditing = false;
+    shortcutDraft = "";
+    renderShortcut();
+    shortcutInput.blur();
+    return;
+  }
+  if (event.key === "Tab") return;
+  event.preventDefault();
+  const modifiers = heldModifiers(event);
+  if (MODIFIER_KEYS.has(event.key)) {
+    shortcutInput.value = prettyModifiers(modifiers);
+    syncShortcutRecording();
+    return;
+  }
+  if ((event.key === "Backspace" || event.key === "Delete") && modifiers.length === 0) {
+    shortcutDraft = "";
+    renderShortcut();
+    return;
+  }
+  if (!event.code || (modifiers.length === 0 && !FUNCTION_KEY_CODE.test(event.code))) {
+    flashShortcutError();
+    return;
+  }
+  shortcutDraft = [...modifiers, event.code.toUpperCase()].join("+");
+  shortcutInput.value = prettyAccelerator(shortcutDraft);
+  shortcutInput.blur();
+});
+
+shortcutInput.addEventListener("keyup", (event) => {
+  if (!shortcutEditing || !MODIFIER_KEYS.has(event.key)) return;
+  shortcutInput.value = prettyModifiers(heldModifiers(event));
+  syncShortcutRecording();
+});
+
+// Keep the focus (and edit state) on the input; the click below then clears.
+shortcutClear.addEventListener("pointerdown", (event) => event.preventDefault());
+shortcutClear.addEventListener("click", () => {
+  shortcutEditing = false;
+  shortcutDraft = "";
+  if (document.activeElement === shortcutInput) shortcutInput.blur();
+  renderShortcut();
+  void saveShortcut("");
+});
 
 function previewOpacity() {
   const percent = opacityInput.valueAsNumber;

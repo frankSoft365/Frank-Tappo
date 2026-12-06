@@ -52,6 +52,10 @@ const messages: Record<Language, Record<string, string>> = {
     "settings.disableDrag": "禁用拖动",
     "settings.disableDragNote": "阻止桌宠移动",
     "settings.hidePet": "隐藏桌宠",
+    "settings.shortcut.label": "显示或隐藏桌宠的快捷键",
+    "settings.shortcut.idle": "点击设置",
+    "settings.shortcut.listening": "按下快捷键",
+    "settings.shortcut.clear": "清除快捷键",
     "settings.showTaskbarIcon": "显示任务栏图标",
     "settings.showTaskbarIconNote": "供 OBS 采集桌宠",
     "settings.opacity": "桌宠透明度",
@@ -119,6 +123,10 @@ const messages: Record<Language, Record<string, string>> = {
     "settings.disableDrag": "Disable dragging",
     "settings.disableDragNote": "Stops the pet from moving",
     "settings.hidePet": "Hide pet",
+    "settings.shortcut.label": "Shortcut to show or hide the pet",
+    "settings.shortcut.idle": "Click to set",
+    "settings.shortcut.listening": "Press a shortcut",
+    "settings.shortcut.clear": "Clear shortcut",
     "settings.showTaskbarIcon": "Show taskbar icon",
     "settings.showTaskbarIconNote": "Lets OBS window capture list the pet",
     "settings.opacity": "Pet opacity",
@@ -156,5 +164,8 @@ export function applyTranslations(root: ParentNode, language: Language) {
   });
   root.querySelectorAll<HTMLElement>("[data-i18n-placeholder]").forEach((element) => {
     element.setAttribute("placeholder", translate(language, element.dataset.i18nPlaceholder ?? ""));
+  });
+  root.querySelectorAll<HTMLElement>("[data-i18n-aria-label]").forEach((element) => {
+    element.setAttribute("aria-label", translate(language, element.dataset.i18nAriaLabel ?? ""));
   });
 }

@@ -18,6 +18,7 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition,
     PhysicalRect, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, ShortcutState};
 use user_skins::{create_user_skin, list_user_skins};
 
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
@@ -1170,6 +1171,119 @@ fn set_pet_hidden(app: AppHandle, hidden: bool) -> Result<settings::SettingsView
     set_pet_hidden_state(&app, hidden)
 }
 
+fn is_function_key(code: Code) -> bool {
+    matches!(
+        code,
+        Code::F1
+            | Code::F2
+            | Code::F3
+            | Code::F4
+            | Code::F5
+            | Code::F6
+            | Code::F7
+            | Code::F8
+            | Code::F9
+            | Code::F10
+            | Code::F11
+            | Code::F12
+            | Code::F13
+            | Code::F14
+            | Code::F15
+            | Code::F16
+            | Code::F17
+            | Code::F18
+            | Code::F19
+            | Code::F20
+            | Code::F21
+            | Code::F22
+            | Code::F23
+            | Code::F24
+    )
+}
+
+/// Registers the toggle accelerator, replacing anything registered before. An
+/// empty accelerator only clears. On failure nothing stays registered, so the
+/// caller can keep (or roll back to) the previous value without side effects.
+fn apply_toggle_shortcut(app: &AppHandle, accelerator: &str) -> Result<(), String> {
+    let global = app.global_shortcut();
+    let _ = global.unregister_all();
+    if accelerator.is_empty() {
+        log_line("[shortcut] cleared");
+        return Ok(());
+    }
+    let shortcut = accelerator
+        .parse::<tauri_plugin_global_shortcut::Shortcut>()
+        .map_err(|error| format!("invalid accelerator \"{accelerator}\": {error}"))?;
+    // A bare F1-F24 is fine (F9 is the default); bare printable keys would
+    // swallow typing system-wide, so they need at least one modifier.
+    if shortcut.mods.is_empty() && !is_function_key(shortcut.key) {
+        return Err(format!(
+            "accelerator \"{accelerator}\" needs at least one modifier"
+        ));
+    }
+    global
+        .on_shortcut(shortcut, |app, _shortcut, event| {
+            if event.state != ShortcutState::Pressed {
+                return;
+            }
+            // The handler fires on the platform's hotkey thread, not the UI one.
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                if let Err(error) = set_pet_hidden_state(&handle, pet_is_visible(&handle)) {
+                    log_line(&format!("[shortcut] failed to toggle pet visibility: {error}"));
+                }
+            });
+        })
+        .map_err(|error| format!("failed to register \"{accelerator}\": {error}"))?;
+    log_line(&format!("[shortcut] registered {accelerator}"));
+    Ok(())
+}
+
+#[tauri::command]
+fn set_toggle_shortcut(
+    app: AppHandle,
+    shortcut: String,
+) -> Result<settings::SettingsView, String> {
+    let shortcut = shortcut.trim().to_string();
+    log_line(&format!("[shortcut] requested \"{shortcut}\""));
+    let previous = {
+        let state = app.state::<SettingsState>();
+        let guard = state.0.lock().unwrap();
+        guard.toggle_shortcut.clone()
+    };
+    // apply_toggle_shortcut unregisters everything first, so a rejected
+    // accelerator would silently drop the working binding without this.
+    if let Err(error) = apply_toggle_shortcut(&app, &shortcut) {
+        log_line(&format!("[shortcut] rejected \"{shortcut}\": {error}"));
+        if let Err(restore) = apply_toggle_shortcut(&app, &previous) {
+            log_line(&format!(
+                "[shortcut] failed to restore \"{previous}\": {restore}"
+            ));
+        }
+        return Err(error);
+    }
+    let saved = {
+        let state = app.state::<SettingsState>();
+        let mut guard = state.0.lock().unwrap();
+        guard.toggle_shortcut = shortcut;
+        settings::save(&app, &guard).map(|_| settings::view(&guard))
+    };
+    match saved {
+        Ok(view) => {
+            let _ = app.emit("settings:changed", view.clone());
+            Ok(view)
+        }
+        Err(error) => {
+            if let Err(restore) = apply_toggle_shortcut(&app, &previous) {
+                log_line(&format!(
+                    "[shortcut] failed to restore \"{previous}\": {restore}"
+                ));
+            }
+            Err(error)
+        }
+    }
+}
+
 #[tauri::command]
 fn preview_opacity(app: AppHandle, opacity: f64) -> Result<(), String> {
     let opacity = settings::normalize_opacity(opacity);
@@ -1665,6 +1779,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
         .manage(LatencySamples::default())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -1681,6 +1796,15 @@ pub fn run() {
             let initial_hidden = settings.hidden;
             let initial_taskbar_icon = settings.taskbar_icon;
             app.manage(SettingsState(Mutex::new(settings.clone())));
+
+            if !settings.toggle_shortcut.is_empty() {
+                if let Err(error) = apply_toggle_shortcut(app.handle(), &settings.toggle_shortcut) {
+                    log_line(&format!(
+                        "[shortcut] failed to register saved shortcut \"{}\": {error}",
+                        settings.toggle_shortcut
+                    ));
+                }
+            }
 
             input::init_counter(app.handle())?;
             #[cfg(target_os = "windows")]
@@ -1704,7 +1828,7 @@ pub fn run() {
                 .map(|factor| factor.to_string())
                 .unwrap_or_else(|| String::from("?"));
             log_line(&format!(
-                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} taskbar_icon={} | elevated={elevated} | exe={}",
+                "session start | Frank Tappo {} | {}-{} | dpr={window_dpr} pinned_dsf={pinned_dsf} | skin={} accessory={} scale={} hidden={} shortcut={} taskbar_icon={} | elevated={elevated} | exe={}",
                 env!("CARGO_PKG_VERSION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -1712,6 +1836,7 @@ pub fn run() {
                 settings.accessory,
                 settings.scale,
                 settings.hidden,
+                settings.toggle_shortcut,
                 settings.taskbar_icon,
                 std::env::current_exe()
                     .map(|path| path.display().to_string())
@@ -1836,6 +1961,7 @@ pub fn run() {
             set_drag_disabled,
             set_taskbar_icon,
             set_pet_hidden,
+            set_toggle_shortcut,
             preview_opacity,
             set_opacity,
             preview_scale,
@@ -1907,6 +2033,57 @@ mod tray_tests {
     fn more_window_title_follows_language() {
         assert_eq!(settings_window_title("zh"), "更多");
         assert_eq!(settings_window_title("en"), "More");
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::is_function_key;
+    use tauri_plugin_global_shortcut::Shortcut;
+
+    #[test]
+    fn canonical_accelerators_from_the_settings_input_parse_with_a_modifier() {
+        // The settings input stores accelerators as modifier tokens plus the
+        // uppercased `KeyboardEvent.code`; all of these must round-trip through
+        // the plugin's parser, and a bare key must never reach registration.
+        for accelerator in [
+            "Ctrl+KEYH",
+            "Ctrl+Alt+KEYS",
+            "Shift+SUPER+SPACE",
+            "Ctrl+Shift+ARROWUP",
+            "Alt+DIGIT1",
+            "Ctrl+F5",
+            "Super+Shift+BACKQUOTE",
+            "Ctrl+NUMPAD5",
+            "Alt+BRACKETLEFT",
+        ] {
+            let shortcut = accelerator
+                .parse::<Shortcut>()
+                .unwrap_or_else(|error| panic!("{accelerator} should parse: {error}"));
+            assert!(
+                !shortcut.mods.is_empty(),
+                "{accelerator} should carry at least one modifier"
+            );
+        }
+        let bare_key = "KEYH".parse::<Shortcut>().unwrap();
+        assert!(bare_key.mods.is_empty());
+        assert!(!is_function_key(bare_key.key), "bare KEYH stays rejected");
+        assert!("Hyper+KEYH".parse::<Shortcut>().is_err());
+        assert!("Ctrl+".parse::<Shortcut>().is_err());
+    }
+
+    #[test]
+    fn function_keys_may_be_bound_without_a_modifier() {
+        // F9 is the default toggle; fn+F9 on macOS reaches the page as a bare F9.
+        for accelerator in ["F9", "F1", "F12", "F24", "Ctrl+F9"] {
+            let shortcut = accelerator
+                .parse::<Shortcut>()
+                .unwrap_or_else(|error| panic!("{accelerator} should parse: {error}"));
+            assert!(
+                !shortcut.mods.is_empty() || is_function_key(shortcut.key),
+                "{accelerator} should be allowed"
+            );
+        }
     }
 }
 

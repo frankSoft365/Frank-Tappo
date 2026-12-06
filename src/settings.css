@@ -328,6 +328,142 @@ html:not(.is-windows) .windows-only {
   outline-offset: 2px;
 }
 
+/* Shortcut recorder for the hide-pet row: input plus its inline clear button. */
+.shortcut-field {
+  position: relative;
+  flex: 0 0 auto;
+  width: 74px;
+  transition: width 0.16s ease;
+}
+
+/* Out-specifies the 15px square rule that .option input applies to every input. */
+.shortcut-field .shortcut-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 26px;
+  padding: 0 24px 0 10px;
+  border: 2px solid #e8d2b4;
+  border-radius: 999px;
+  background: #fffdf6;
+  color: #4a3b36;
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.shortcut-input::placeholder {
+  color: #b6a294;
+}
+
+/* The disabled × is hidden (and its padding freed) so the narrowed field can
+   still show the full idle placeholder. */
+.shortcut-field.shortcut-no-clear .shortcut-input {
+  padding-right: 10px;
+}
+
+.shortcut-field.shortcut-no-clear .shortcut-clear {
+  display: none;
+}
+
+/* A readonly input gets no native caret, so recording mode draws one together
+   with the listening hint, centered over the field. */
+.shortcut-ghost {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 12px;
+  color: #b6a294;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.shortcut-field.shortcut-recording .shortcut-ghost {
+  display: flex;
+}
+
+.shortcut-field.shortcut-recording .shortcut-input::placeholder {
+  color: transparent;
+}
+
+.shortcut-caret {
+  flex: 0 0 auto;
+  width: 1.5px;
+  height: 13px;
+  border-radius: 1px;
+  background: #c88860;
+  animation: shortcut-caret-blink 1.06s step-end infinite;
+}
+
+@keyframes shortcut-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.shortcut-input:focus {
+  border-color: #e0b078;
+}
+
+.shortcut-input:focus-visible {
+  outline: 2px solid #c88860;
+  outline-offset: 1px;
+}
+
+.shortcut-input.shortcut-error {
+  animation: shortcut-error-flash 0.9s ease;
+}
+
+@keyframes shortcut-error-flash {
+  0%,
+  100% {
+    border-color: #e8d2b4;
+  }
+  20%,
+  60% {
+    border-color: #b4553f;
+  }
+  40%,
+  80% {
+    border-color: #e8d2b4;
+  }
+}
+
+.shortcut-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #ecdcc2;
+  color: #8a715c;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.shortcut-clear:hover:not(:disabled) {
+  background: #e0b078;
+  color: #4a3b36;
+}
+
+.shortcut-clear:focus-visible {
+  outline: 2px solid #c88860;
+  outline-offset: 1px;
+}
+
 .note {
   margin: 12px 2px 0;
   font-size: 11px;
