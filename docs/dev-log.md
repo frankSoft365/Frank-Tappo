@@ -463,3 +463,27 @@
 - 验证：`cargo test --lib` 59 项通过、`accessory_manifest` 通过、`npx tsc --noEmit` 与 `npm run build` 通过；`skin_manifest` 仍是素材侧失败（pristine HEAD 同样失败，与本改动无关）。构建仅有两条既有 dead_code 警告（`resized_anchor`、`open_settings`）。
 - 运行时证据：dev 实例 3 轮隐藏/显示往返（hide 13–20ms、show 13–15ms、每轮后 rAF 42–43 帧/700ms）+ 精灵区截图（显示 55,169B / 隐藏 5,211B / 再显示 55,170B）+ 用户实鼠往返结论「可以，没有bug」。
 - 冒烟（正式产物经计划任务静默提权）：`session start | Frank Tappo 0.2.6 … elevated=true` → `[region] page scale 1.50 -> 2.10` → `clip=(2180,1198)-(2510,1528)` → `TASKBAR_PIDS` 命中桌宠 pid；counter 20315、settings 仍为用户实点值（scale=0.4、hidden=false、taskbar_icon=true）。
+
+## 2026-12-03
+
+### 创建页导入体验修复（六槽独立输入）
+
+- 现象（用户反馈）：点「创建」后六个草稿槽没有加载反馈、导入失败也没有提示（再点无反应）；第二次点同一槽位无法弹出选择框；上传成败全靠猜，整体观感差（渐变按钮、整宽上传条、提示文字溢出换行难看）。
+- 根因：六个槽位共用一个隐藏 `<input type="file">` + 统一 change 监听。失败后 input 里仍留着坏文件，同名再选不触发 change（第二次点无效）；槽位是 `<button>`，点击要经 JS 转调共享 input，焦点被吞；没有 loading/error 状态机。
+- 修复：每个槽位改为 `<label class="draft-slot" data-draft>` 内嵌自己的 `<input class="draft-input">`（视觉隐藏但可聚焦，`focus-visible` 给虚线框描边），共享 input 与转调逻辑删除；每槽 `data-state="loading|loaded|error"`，加载中转圈 +「读取中…」，成功显示 `文件名 · W×H`，失败显示非 PNG 提示并清掉该槽文件（创建按钮保持禁用）；objectURL 用 token 防过期回调；`resetCreateForm` 逐槽还原。
+- 视觉：槽位改纯色 `#fffdf6` 卡片、圆角 16、内嵌 7px 虚线描边（loaded 实线、error 红棕），丢图区 16/10 铺满 + 棋盘格，提示文字 `overflow-wrap:anywhere`，去渐变。
+- 验证：880×640 同源 iframe + 脚本 DataTransfer 模拟导入，走通「加载中→成功」「失败→换图恢复」「六槽齐才可点创建」三组路径，控制台零报错。
+
+### 角色页大预览清晰化：SVG `<image>` 换成 HTML `<img>` + CSS 蒙版
+
+- 现象（用户报障）：「更多」窗口角色页的当前角色预览模糊；桌面上的桌宠本身不模糊（用户确认，桌宠原生缩放路径不动）。
+- 根因：预览用 SVG `<image>` 画皮肤位图。WKWebView 实验（真实 settings.html + 注入皮肤图，DPR 2）：同一张图 `image-rendering: pixelated` 与 `auto` 渲染逐像素比对 0 差异——WebKit 对 SVG `<image>` 完全忽略该属性，58px 自建皮肤每次被平滑放大到约 241 设备像素。角色卡片、创建页草稿槽本就是 HTML `<img>` + pixelated，不受影响；Xigerika 原图 459px 近似 1:1，糊得不明显。
+- 修复：预览元素从 SVG `<image>` 换成普通 HTML `<img>`（WebKit 对 `<img>` 的 pixelated 实测有效）。定位与原 SVG 盒完全一致：`left 8.89333% / top 27.76667% / width 82.21333% / height 68.44%`（即 26.68/83.3/246.64/205.32 ÷ 300），`object-fit: contain` 复刻 `preserveAspectRatio` 的 meet 行为；圆盘裁切改用 CSS alpha 蒙版复用 `preview-disc-inner.png`（`mask-size: auto 128.3119%`，`mask-position: 50% 139.8589%`——CSS 百分比按「区域减图像」规则换算，横向因两侧同心恰为 50%）。`settings.ts` 改用 `src` 赋值并由根元素下发 `--preview-mask`；删除原先永久的 `#character-preview { image-rendering: pixelated }` 规则，仍只有放大类皮肤（`display.width > canvas.width`）内联 pixelated，Xigerika 保持平滑下采样。
+- 验证：`npm run build` 绿；WKWebView 探针对真实页面截图（DPR 2）——莫宁 58px 预览为硬边像素、圆盘缺口裁切位置与旧 SVG 版一致，Xigerika 观感不变；用户实机确认「不模糊了」。未提交。
+
+### 设置页模块重排：大小并入「桌宠」，语言移到最底部
+
+- 用户反馈：「语言设置排在最顶部不对，用户不会经常甚至从不修改语言；大小可以合并到桌宠」。
+- 调整：设置页顺序由「语言 → 大小 → 桌宠 → 更新」改为「桌宠（开关 + 大小滑杆 + 透明度滑杆）→ 更新 → 语言」。大小不再独立成卡，改为与透明度同款的 slider-field（标签行 + 滑杆），插在桌宠卡内、透明度之前；语言卡整体移到更新卡之后、页脚之前。
+- 元素 id（`scale`/`scale-value`/`opacity` 等）与事件绑定不变，仅移动 DOM；`#scale` 的 min/max/step/value 原样保留。
+- 验证：`npm run build` 绿；WKWebView 探针对真实页面截图确认新顺序与滑杆渲染正常（侧栏胶囊动画在离屏快照里会冻结，属探针伪影）。
