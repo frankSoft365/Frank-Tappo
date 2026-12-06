@@ -132,34 +132,6 @@
         <div class="pages">
           <section class="page" id="page-general" role="tabpanel" aria-labelledby="tab-general" hidden>
             <section class="card">
-              <h2 data-i18n="settings.language">语言</h2>
-
-              <label class="option">
-                <input type="radio" name="language" value="system" checked />
-                <span class="option-text" data-i18n="settings.system">跟随系统</span>
-              </label>
-
-              <label class="option">
-                <input type="radio" name="language" value="zh" />
-                <span class="option-text" data-i18n="language.zh">中文</span>
-              </label>
-
-              <label class="option">
-                <input type="radio" name="language" value="en" />
-                <span class="option-text" data-i18n="language.en">English</span>
-              </label>
-            </section>
-
-            <section class="card">
-              <h2 data-i18n="settings.size">大小</h2>
-
-              <div class="size-row">
-                <input id="scale" class="range" type="range" min="60" max="150" step="1" value="100" />
-                <span id="scale-value" class="size-value">100%</span>
-              </div>
-            </section>
-
-            <section class="card">
               <h2 data-i18n="settings.pet">桌宠</h2>
 
               <div class="option option-switch option-static">
@@ -204,6 +176,16 @@
 
               <div class="slider-field">
                 <div class="slider-label">
+                  <span data-i18n="settings.size">大小</span>
+                  <span id="scale-value" class="size-value">100%</span>
+                </div>
+                <div class="size-row">
+                  <input id="scale" class="range" type="range" min="60" max="150" step="1" value="100" />
+                </div>
+              </div>
+
+              <div class="slider-field">
+                <div class="slider-label">
                   <span data-i18n="settings.opacity">桌宠透明度</span>
                   <span id="opacity-value" class="size-value">100%</span>
                 </div>
@@ -225,6 +207,25 @@
                 <span class="update-spinner" aria-hidden="true"></span>
                 <span id="update-status-text"></span>
               </p>
+            </section>
+
+            <section class="card">
+              <h2 data-i18n="settings.language">语言</h2>
+
+              <label class="option">
+                <input type="radio" name="language" value="system" checked />
+                <span class="option-text" data-i18n="settings.system">跟随系统</span>
+              </label>
+
+              <label class="option">
+                <input type="radio" name="language" value="zh" />
+                <span class="option-text" data-i18n="language.zh">中文</span>
+              </label>
+
+              <label class="option">
+                <input type="radio" name="language" value="en" />
+                <span class="option-text" data-i18n="language.en">English</span>
+              </label>
             </section>
 
             <footer class="settings-footer">
