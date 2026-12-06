@@ -26,6 +26,8 @@ gilrs = { version = "0.11.2", default-features = false, features = ["xinput"] }
 # 创作页的皮肤导入管线（解码/裁剪/重编码 PNG、manifest 里的 base64 图块）。
 png = "=0.18.1"
 base64 = "=0.23.1"
+# 角色包：画师把六张图层打成 ZIP，用户只导入这一个文件。
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWindow"] }

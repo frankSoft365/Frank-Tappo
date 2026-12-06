@@ -850,11 +850,14 @@ html:not(.is-windows) .windows-only {
   line-height: 1.65;
 }
 
-.draft-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+/* 创作页只有一个导入区：整张卡宽的落包区，选中即校验角色包。 */
+.create-single {
   margin-top: 10px;
+}
+
+.create-single .draft-drop {
+  height: 264px;
+  aspect-ratio: auto;
 }
 
 .draft-slot {
@@ -984,45 +987,46 @@ html:not(.is-windows) .windows-only {
   color: #b4553f;
 }
 
-.draft-slot[data-state="loaded"] .draft-plus,
-.draft-slot[data-state="loaded"] .draft-hint {
+.draft-slot[data-state="loaded"] .draft-plus {
   display: none;
 }
 
-.draft-art {
-  position: absolute;
-  inset: 10px;
+/* 角色包没有可预览的图，选包成功后用「文件 + 图层就绪」的状态替代图片。 */
+.draft-pack {
   display: none;
-  width: calc(100% - 20px);
-  height: calc(100% - 20px);
-  object-fit: contain;
-  image-rendering: pixelated;
-  pointer-events: none;
+  width: 46px;
+  height: 46px;
+  color: #c8a888;
 }
 
-.draft-slot[data-state="loaded"] .draft-art {
+.draft-slot[data-state="loaded"] .draft-pack {
   display: block;
 }
 
-.draft-label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px 10px;
-  background: #fffdf6;
+.draft-slot[data-state="loaded"] .draft-hint {
+  color: #94827a;
 }
 
-.draft-name {
-  font-size: 13px;
-  font-weight: 600;
-}
-
+/* 加载完成后在落图区底部浮一条「文件名 · 尺寸」胶囊。 */
 .draft-file {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  max-width: calc(100% - 28px);
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.88);
   color: #94827a;
   font-size: 10.5px;
-  line-height: 1.45;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translateX(-50%);
+}
+
+.draft-slot[data-state="loaded"] .draft-file {
+  display: block;
 }
 
 .create-actions {

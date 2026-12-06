@@ -398,15 +398,20 @@
 
           <section class="page" id="page-create" role="tabpanel" aria-labelledby="tab-create" hidden>
             <div class="card create-intro">
-              <h2 data-i18n="settings.create.title">导入设计稿</h2>
+              <h2 data-i18n="settings.create.title">导入角色包</h2>
               <p class="create-lead" data-i18n="settings.create.lead">
-                导入 6 张同一画布、背景全透明的像素稿：完整成品、主体（睁眼 / 闭眼）、常态手臂、左 / 右手拍击件。配件暂不参与创作。
+                画师把六张设计稿打成一个 ZIP，导入这一个文件就能生成会眨眼、会拍手的角色。
               </p>
             </div>
 
-            <div class="draft-grid">
-              <label class="draft-slot" data-draft="default">
-                <input class="draft-input" type="file" accept="image/png" />
+            <div class="create-single">
+              <label class="draft-slot" id="draft-slot">
+                <input
+                  id="draft-input"
+                  class="draft-input"
+                  type="file"
+                  accept=".zip,application/zip,application/x-zip-compressed"
+                />
                 <span class="draft-drop">
                   <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
@@ -417,117 +422,34 @@
                       stroke-linecap="round"
                     />
                   </svg>
-                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
-                  <img class="draft-art" alt="" />
-                </span>
-                <span class="draft-label">
-                  <span class="draft-name" data-i18n="settings.create.slotDefault">完整成品</span>
-                  <span class="draft-file">default.png</span>
-                </span>
-              </label>
-
-              <label class="draft-slot" data-draft="body-open">
-                <input class="draft-input" type="file" accept="image/png" />
-                <span class="draft-drop">
-                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
-                    <path
-                      d="M8 3.2v9.6M3.2 8h9.6"
+                  <svg class="draft-pack" viewBox="0 0 48 48" aria-hidden="true">
+                    <rect
+                      x="9"
+                      y="5"
+                      width="30"
+                      height="38"
+                      rx="5"
                       fill="none"
                       stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
+                      stroke-width="2.4"
                     />
-                  </svg>
-                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
-                  <img class="draft-art" alt="" />
-                </span>
-                <span class="draft-label">
-                  <span class="draft-name" data-i18n="settings.create.slotBodyOpen">主体 · 睁眼</span>
-                  <span class="draft-file">default-without-body.png</span>
-                </span>
-              </label>
-
-              <label class="draft-slot" data-draft="body-closed">
-                <input class="draft-input" type="file" accept="image/png" />
-                <span class="draft-drop">
-                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
-                      d="M8 3.2v9.6M3.2 8h9.6"
+                      d="M17 13h14M17 20h14M17 27h9"
                       fill="none"
                       stroke="currentColor"
-                      stroke-width="1.8"
+                      stroke-width="2.4"
                       stroke-linecap="round"
                     />
-                  </svg>
-                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
-                  <img class="draft-art" alt="" />
-                </span>
-                <span class="draft-label">
-                  <span class="draft-name" data-i18n="settings.create.slotBodyClosed">主体 · 闭眼</span>
-                  <span class="draft-file">close-eyes-without-body.png</span>
-                </span>
-              </label>
-
-              <label class="draft-slot" data-draft="rise">
-                <input class="draft-input" type="file" accept="image/png" />
-                <span class="draft-drop">
-                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
                     <path
-                      d="M8 3.2v9.6M3.2 8h9.6"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
+                      d="M30 31v9l3-2.4 3 2.4v-9"
+                      fill="currentColor"
+                      stroke="none"
                     />
                   </svg>
-                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
-                  <img class="draft-art" alt="" />
-                </span>
-                <span class="draft-label">
-                  <span class="draft-name" data-i18n="settings.create.slotRise">常态手臂</span>
-                  <span class="draft-file">rise.png</span>
-                </span>
-              </label>
-
-              <label class="draft-slot" data-draft="left-hand">
-                <input class="draft-input" type="file" accept="image/png" />
-                <span class="draft-drop">
-                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
-                    <path
-                      d="M8 3.2v9.6M3.2 8h9.6"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                    />
-                  </svg>
-                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
-                  <img class="draft-art" alt="" />
-                </span>
-                <span class="draft-label">
-                  <span class="draft-name" data-i18n="settings.create.slotLeft">左手拍击</span>
-                  <span class="draft-file">left-hand.png</span>
-                </span>
-              </label>
-
-              <label class="draft-slot" data-draft="right-hand">
-                <input class="draft-input" type="file" accept="image/png" />
-                <span class="draft-drop">
-                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
-                    <path
-                      d="M8 3.2v9.6M3.2 8h9.6"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                    />
-                  </svg>
-                  <span class="draft-hint" data-i18n="settings.create.importHint">点击导入 PNG</span>
-                  <img class="draft-art" alt="" />
-                </span>
-                <span class="draft-label">
-                  <span class="draft-name" data-i18n="settings.create.slotRight">右手拍击</span>
-                  <span class="draft-file">right-hand.png</span>
+                  <span class="draft-hint" id="draft-hint" data-i18n="settings.create.importHint"
+                    >点击导入 ZIP</span
+                  >
+                  <span class="draft-file" id="draft-file"></span>
                 </span>
               </label>
             </div>
@@ -544,7 +466,7 @@
                   data-i18n-placeholder="settings.create.nameHint"
                 />
                 <p class="note" id="create-status" data-i18n="settings.create.note">
-                  六张稿须同尺寸、同画布；创建后自动切换新角色。
+                  角色包内需包含固定命名的六张 PNG 图层，画布尺寸一致；创建后自动切换新角色。
                 </p>
               </div>
               <button

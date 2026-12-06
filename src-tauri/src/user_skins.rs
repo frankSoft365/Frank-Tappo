@@ -1,11 +1,13 @@
-//! 创作页的「导入六张设计稿 → 生成角色」管线。
+//! 创作页的「导入角色包 → 生成角色」管线。
 //!
-//! 前端把六张 PNG 以 base64 传进来（不碰文件系统，省掉 Tauri 文件选择插件）；
-//! 这里负责解码、契约校验、alpha 并集裁剪、显示参数计算，然后把六层 + manifest
-//! 落到 `<app_data>/skins/<id>/`。运行时由前端 `list_user_skins` 读回并注册。
+//! 画师把六张设计稿按固定文件名打成一个 ZIP，前端把整包以 base64 传进来
+//! （不碰文件系统，省掉 Tauri 文件选择插件）；这里解包后仍走原来的六图契约：
+//! 解码、校验、alpha 并集裁剪、显示参数计算，然后把六层 + manifest 落到
+//! `<app_data>/skins/<id>/`。运行时由前端 `list_user_skins` 读回并注册。
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -19,6 +21,9 @@ const DISPLAY_WIDTH: u32 = 300;
 const BOARD_OVERLAP_PX: f64 = 2.0;
 const MAX_SIDE: u32 = 2048;
 const NAME_MAX_CHARS: usize = 40;
+/// 角色包（ZIP）与单张图层的读取上限，挡住压缩炸弹与超长 IPC。
+const MAX_PACKAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_LAYER_BYTES: u64 = 32 * 1024 * 1024;
 
 /// (前端槽位, manifest 图层名, 落盘文件名) —— 顺序即设计稿规定的六个文件。
 const SLOTS: [(&str, &str, &str); 6] = [
@@ -41,6 +46,96 @@ pub struct UserSkin {
     manifest: serde_json::Value,
     /// 图层名 → 解码后的 PNG base64；前端转 Blob URL 交给渲染层。
     images: HashMap<String, String>,
+}
+
+#[derive(Serialize)]
+pub struct PackageInspection {
+    /// 已找到的图层文件名。
+    pub present: Vec<&'static str>,
+    /// 缺少的图层文件名。
+    pub missing: Vec<&'static str>,
+}
+
+fn entry_base_name(name: &str) -> Option<&str> {
+    name.rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .filter(|name| !name.is_empty())
+}
+
+/// 按固定文件名从 ZIP 里取出六个槽位的原始 PNG 字节。
+/// 允许整包套一层目录（Finder 压缩文件夹的产物），其它文件一律忽略。
+fn read_package(package_b64: &str) -> Result<HashMap<&'static str, Vec<u8>>, String> {
+    let bytes = BASE64
+        .decode(package_b64)
+        .map_err(|_| "not_zip".to_string())?;
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        return Err("too_large_package".into());
+    }
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| "not_zip".to_string())?;
+    let mut found: HashMap<&'static str, Vec<u8>> = HashMap::new();
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index(index)
+            .map_err(|_| "not_zip".to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(base) = entry_base_name(entry.name()).map(str::to_string) else {
+            continue;
+        };
+        let Some(&(slot, _, _)) = SLOTS.iter().find(|(_, _, file)| *file == base.as_str()) else {
+            continue;
+        };
+        if found.contains_key(slot) {
+            return Err(format!("duplicate_draft:{slot}"));
+        }
+        if entry.size() > MAX_LAYER_BYTES {
+            return Err(format!("too_large:{slot}"));
+        }
+        let mut data = Vec::new();
+        entry
+            .take(MAX_LAYER_BYTES + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| format!("not_png:{slot}"))?;
+        if data.len() as u64 > MAX_LAYER_BYTES {
+            return Err(format!("too_large:{slot}"));
+        }
+        found.insert(slot, data);
+    }
+    Ok(found)
+}
+
+/// 解包后转回旧的六图输入，后续校验/裁剪/落盘完全复用原管线。
+fn drafts_from_package(package_b64: &str) -> Result<Vec<DraftInput>, String> {
+    let mut found = read_package(package_b64)?;
+    let mut drafts = Vec::with_capacity(SLOTS.len());
+    for (slot, _, _) in SLOTS {
+        let Some(data) = found.remove(slot) else {
+            return Err(format!("missing_draft:{slot}"));
+        };
+        drafts.push(DraftInput {
+            slot: slot.to_string(),
+            data: BASE64.encode(data),
+        });
+    }
+    Ok(drafts)
+}
+
+/// 选包后的即时检查：只关心六张图层是否齐全，尺寸等契约留到创建时校验。
+#[tauri::command]
+pub fn inspect_user_skin_package(package: String) -> Result<PackageInspection, String> {
+    let found = read_package(&package)?;
+    let mut present = Vec::new();
+    let mut missing = Vec::new();
+    for (slot, _, file) in SLOTS {
+        if found.contains_key(slot) {
+            present.push(file);
+        } else {
+            missing.push(file);
+        }
+    }
+    Ok(PackageInspection { present, missing })
 }
 
 struct LayerImage {
@@ -356,9 +451,9 @@ fn list_in(root: &Path) -> Vec<UserSkin> {
 pub fn create_user_skin(
     app: AppHandle,
     name: String,
-    drafts: Vec<DraftInput>,
+    package: String,
 ) -> Result<UserSkin, String> {
-    create_in(&skins_root(&app)?, &name, drafts)
+    create_in(&skins_root(&app)?, &name, drafts_from_package(&package)?)
 }
 
 #[tauri::command]
@@ -371,6 +466,7 @@ pub fn list_user_skins(app: AppHandle) -> Vec<UserSkin> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write as _;
 
     const SIDE: u32 = 16;
 
@@ -427,6 +523,90 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn fixture_package_entries() -> Vec<(String, Vec<u8>)> {
+        fixture_drafts()
+            .into_iter()
+            .map(|draft| {
+                let (_, _, file) = SLOTS
+                    .iter()
+                    .find(|(slot, ..)| *slot == draft.slot.as_str())
+                    .unwrap();
+                ((*file).to_string(), BASE64.decode(&draft.data).unwrap())
+            })
+            .collect()
+    }
+
+    fn package_from(entries: &[(String, Vec<u8>)]) -> String {
+        let mut buffer = Vec::new();
+        {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut buffer));
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for (name, data) in entries {
+                writer.start_file(name.as_str(), options).unwrap();
+                writer.write_all(data).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        BASE64.encode(buffer)
+    }
+
+    #[test]
+    fn creates_from_a_packaged_zip() {
+        let root = temp_root("zip");
+        let package = package_from(&fixture_package_entries());
+        let inspection = inspect_user_skin_package(package.clone()).unwrap();
+        assert_eq!(inspection.present.len(), 6);
+        assert!(inspection.missing.is_empty());
+
+        let skin = create_in(&root, "Test Hero", drafts_from_package(&package).unwrap()).unwrap();
+        assert_eq!(skin.manifest["canvas"]["width"], 8);
+        assert_eq!(skin.manifest["display"]["drop"], 2);
+        assert_eq!(list_in(&root)[0].images.len(), 6);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn packages_may_sit_in_a_folder_with_extra_files() {
+        let mut entries = fixture_package_entries();
+        for (name, _) in &mut entries {
+            *name = format!("初雪/{name}");
+        }
+        entries.push(("初雪/readme.txt".into(), b"six layers".to_vec()));
+        let package = package_from(&entries);
+
+        let root = temp_root("zip-folder");
+        let skin = create_in(&root, "初雪", drafts_from_package(&package).unwrap()).unwrap();
+        assert_eq!(skin.manifest["id"], "user");
+        assert_eq!(list_in(&root).len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_bad_or_incomplete_packages() {
+        assert!(drafts_from_package("!!!").is_err_and(|e| e == "not_zip"));
+        let plain = BASE64.encode(b"plain text");
+        assert!(drafts_from_package(&plain).is_err_and(|e| e == "not_zip"));
+
+        let entries = fixture_package_entries();
+        let mut missing = entries.clone();
+        missing.retain(|(name, _)| !name.ends_with("right-hand.png"));
+        let missing_package = package_from(&missing);
+        assert!(
+            drafts_from_package(&missing_package)
+                .is_err_and(|e| e == "missing_draft:right-hand")
+        );
+        let inspection = inspect_user_skin_package(missing_package).unwrap();
+        assert_eq!(inspection.missing, vec!["right-hand.png"]);
+
+        let mut duplicate = entries.clone();
+        duplicate.push(("backup/default.png".into(), entries[0].1.clone()));
+        assert!(
+            drafts_from_package(&package_from(&duplicate))
+                .is_err_and(|e| e == "duplicate_draft:default")
+        );
     }
 
     #[test]

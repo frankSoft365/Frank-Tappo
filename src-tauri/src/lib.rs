@@ -19,7 +19,7 @@ use tauri::{
     PhysicalRect, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, ShortcutState};
-use user_skins::{create_user_skin, list_user_skins};
+use user_skins::{create_user_skin, inspect_user_skin_package, list_user_skins};
 
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -1954,6 +1954,7 @@ pub fn run() {
             get_pet_canvas_scale,
             get_windows_pet_canvas,
             create_user_skin,
+            inspect_user_skin_package,
             list_user_skins,
             set_language,
             set_skin,

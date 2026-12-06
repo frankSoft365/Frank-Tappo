@@ -93,11 +93,17 @@ const pages: Record<PageId, HTMLElement> = {
   characters: document.querySelector<HTMLElement>("#page-characters")!,
   create: document.querySelector<HTMLElement>("#page-create")!,
 };
-const draftSlots = Array.from(document.querySelectorAll<HTMLElement>(".draft-slot"));
+const draftSlot = document.querySelector<HTMLElement>("#draft-slot")!;
+const draftInput = document.querySelector<HTMLInputElement>("#draft-input")!;
+const draftHint = document.querySelector<HTMLElement>("#draft-hint")!;
+const draftFileLabel = document.querySelector<HTMLElement>("#draft-file")!;
 const draftNameInput = document.querySelector<HTMLInputElement>("#draft-name")!;
 const createButton = document.querySelector<HTMLButtonElement>("#create-character")!;
 const createStatus = document.querySelector<HTMLElement>("#create-status")!;
-const draftFiles = new Map<string, File>();
+let draftFile: File | null = null;
+let draftPackage = "";
+let draftAutoName = "";
+let draftLoadToken = 0;
 let creatingSkin = false;
 const characterList = document.querySelector<HTMLElement>("#character-list")!;
 const accessoryList = document.querySelector<HTMLElement>("#accessory-list")!;
@@ -898,56 +904,17 @@ for (const tab of tabs) {
   });
 }
 
-// 每个槽位用自己的 <label>+<input> 原生触发选择器，不走共享输入的 JS click()，
+// 导入区用自己的 <label>+<input> 原生触发选择器，不走共享输入的 JS click()，
 // 避免 WKWebView 里连续导入时第二次点击被吞。
-for (const slot of draftSlots) {
-  const input = slot.querySelector<HTMLInputElement>(".draft-input")!;
-  input.addEventListener("change", () => {
-    const file = input.files?.[0];
-    input.value = "";
-    if (file) loadDraft(slot, file);
-  });
-}
+draftInput.addEventListener("change", () => {
+  const file = draftInput.files?.[0];
+  draftInput.value = "";
+  if (file) void loadDraft(file);
+});
 
-function setSlotHint(slot: HTMLElement, key: string) {
-  const hint = slot.querySelector<HTMLElement>(".draft-hint")!;
-  delete hint.dataset.i18n;
-  hint.textContent = translate(current.resolved, key);
-}
-
-function loadDraft(slot: HTMLElement, file: File) {
-  const key = slot.dataset.draft ?? "";
-  const art = slot.querySelector<HTMLImageElement>(".draft-art")!;
-  const fileLabel = slot.querySelector<HTMLElement>(".draft-file")!;
-  const previous = slot.dataset.objectUrl;
-  if (previous) URL.revokeObjectURL(previous);
-  const url = URL.createObjectURL(file);
-  slot.dataset.objectUrl = url;
-  slot.dataset.state = "loading";
-  fileLabel.textContent = file.name;
-  setSlotHint(slot, "settings.create.loading");
-  updateCreateState();
-  art.onload = () => {
-    if (slot.dataset.objectUrl !== url) return;
-    slot.dataset.state = "loaded";
-    draftFiles.set(key, file);
-    fileLabel.textContent = `${file.name} · ${art.naturalWidth}×${art.naturalHeight}`;
-    updateCreateState();
-  };
-  art.onerror = () => {
-    if (slot.dataset.objectUrl !== url) return;
-    slot.dataset.state = "error";
-    draftFiles.delete(key);
-    setSlotHint(slot, "settings.create.err.notPng");
-    updateCreateState();
-  };
-  art.src = url;
-}
-
-draftNameInput.addEventListener("input", updateCreateState);
-createButton.addEventListener("click", () => void createCharacter());
-
-const DRAFT_FILENAMES: Record<string, string> = {
+const PACKAGE_MAX_BYTES = 64 * 1024 * 1024;
+// Rust 侧错误码带的是槽位，界面按包内文件名报缺。
+const SLOT_FILES: Record<string, string> = {
   default: "default.png",
   "body-open": "default-without-body.png",
   "body-closed": "close-eyes-without-body.png",
@@ -956,27 +923,128 @@ const DRAFT_FILENAMES: Record<string, string> = {
   "right-hand": "right-hand.png",
 };
 
-// Rust 侧错误码 → 文案；`:后面是给控制台看的细节，界面上不展开。
-const CREATE_ERROR_KEYS: Record<string, string> = {
-  invalid_name: "settings.create.err.name",
-  not_png: "settings.create.err.notPng",
-  interlaced: "settings.create.err.notPng",
-  canvas_mismatch: "settings.create.err.canvas",
-  empty_layer: "settings.create.err.empty",
-  same_eyes: "settings.create.err.eyes",
-  missing_draft: "settings.create.err.missing",
-  unknown_slot: "settings.create.err.missing",
-  duplicate_slot: "settings.create.err.missing",
-  too_large: "settings.create.err.large",
-};
+interface PackageInspection {
+  present: string[];
+  missing: string[];
+}
+
+function setDraftHintText(text: string) {
+  delete draftHint.dataset.i18n;
+  draftHint.textContent = text;
+}
+
+function setDraftHint(key: string) {
+  setDraftHintText(translate(current.resolved, key));
+}
+
+function autoNameFromFile(fileName: string): string {
+  const base = fileName.replace(/\.[^.]+$/, "").trim();
+  return Array.from(base).slice(0, 40).join("").trim();
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function missingLayersText(files: string[]): string {
+  const separator = current.resolved === "zh" ? "、" : ", ";
+  return `${translate(current.resolved, "settings.create.packageMissing")} ${files.join(separator)}`;
+}
+
+// Rust 错误码 → 文案；`:后面是给控制台看的细节，界面上按包内文件名展开。
+function packageErrorText(raw: unknown): string {
+  const [code, ...rest] = String(raw).split(":");
+  const detail = rest.join(":");
+  switch (code) {
+    case "missing_draft":
+      return missingLayersText([SLOT_FILES[detail] ?? detail]);
+    case "not_zip":
+      return translate(current.resolved, "settings.create.err.notZip");
+    case "too_large_package":
+      return translate(current.resolved, "settings.create.err.packageLarge");
+    case "canvas_mismatch":
+      return translate(current.resolved, "settings.create.err.canvas");
+    case "same_eyes":
+      return translate(current.resolved, "settings.create.err.eyes");
+    case "empty_layer":
+      return translate(current.resolved, "settings.create.err.empty");
+    case "not_png":
+    case "interlaced":
+      return translate(current.resolved, "settings.create.err.notPng");
+    case "invalid_name":
+      return translate(current.resolved, "settings.create.err.name");
+    case "too_large":
+      return translate(current.resolved, "settings.create.err.large");
+    default:
+      return translate(current.resolved, "settings.create.err.generic");
+  }
+}
+
+async function loadDraft(file: File) {
+  const token = ++draftLoadToken;
+  draftFile = null;
+  draftPackage = "";
+  draftFileLabel.textContent = "";
+  updateCreateState();
+
+  if (!file.name.toLowerCase().endsWith(".zip")) {
+    draftSlot.dataset.state = "error";
+    setDraftHint("settings.create.err.notZip");
+    return;
+  }
+  if (file.size > PACKAGE_MAX_BYTES) {
+    draftSlot.dataset.state = "error";
+    setDraftHint("settings.create.err.packageLarge");
+    return;
+  }
+
+  draftSlot.dataset.state = "loading";
+  setDraftHint("settings.create.loading");
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (token !== draftLoadToken) return;
+    draftPackage = bytesToBase64(bytes);
+    if (isTauri) {
+      const inspection = await invoke<PackageInspection>("inspect_user_skin_package", {
+        package: draftPackage,
+      });
+      if (token !== draftLoadToken) return;
+      if (inspection.missing.length) {
+        draftSlot.dataset.state = "error";
+        draftPackage = "";
+        setDraftHintText(missingLayersText(inspection.missing));
+        return;
+      }
+    }
+    draftSlot.dataset.state = "loaded";
+    draftFile = file;
+    draftFileLabel.textContent = `${file.name} · ${formatFileSize(file.size)}`;
+    setDraftHint("settings.create.packageReady");
+    const auto = autoNameFromFile(file.name);
+    if (!draftNameInput.value.trim() || draftNameInput.value === draftAutoName) {
+      draftNameInput.value = auto;
+    }
+    draftAutoName = auto;
+  } catch (error) {
+    if (token !== draftLoadToken) return;
+    console.warn("failed to inspect skin package", error);
+    draftSlot.dataset.state = "error";
+    draftPackage = "";
+    setDraftHintText(packageErrorText(error));
+  } finally {
+    if (token === draftLoadToken) updateCreateState();
+  }
+}
+
+draftNameInput.addEventListener("input", updateCreateState);
+createButton.addEventListener("click", () => void createCharacter());
 
 function updateCreateState() {
-  const allLoaded = draftSlots.every((slot) => slot.dataset.state === "loaded");
+  const loaded = draftSlot.dataset.state === "loaded" && Boolean(draftFile) && Boolean(draftPackage);
   const named = draftNameInput.value.trim().length > 0;
-  createButton.disabled = creatingSkin || !allLoaded || !named;
-  for (const slot of draftSlots) {
-    slot.querySelector<HTMLInputElement>(".draft-input")!.disabled = creatingSkin;
-  }
+  createButton.disabled = creatingSkin || !loaded || !named;
+  draftInput.disabled = creatingSkin;
 }
 
 // 程序写入的状态文案要脱离 [data-i18n]，否则下一次 render() 会把它冲回默认提示。
@@ -993,21 +1061,15 @@ function setCreateStatus(state: "note" | "busy" | "error", text?: string) {
 }
 
 function resetCreateForm() {
-  draftFiles.clear();
-  for (const slot of draftSlots) {
-    const previous = slot.dataset.objectUrl;
-    if (previous) URL.revokeObjectURL(previous);
-    delete slot.dataset.objectUrl;
-    delete slot.dataset.state;
-    slot.querySelector<HTMLInputElement>(".draft-input")!.value = "";
-    const art = slot.querySelector<HTMLImageElement>(".draft-art")!;
-    art.removeAttribute("src");
-    const hint = slot.querySelector<HTMLElement>(".draft-hint")!;
-    hint.dataset.i18n = "settings.create.importHint";
-    hint.textContent = translate(current.resolved, "settings.create.importHint");
-    const fileLabel = slot.querySelector<HTMLElement>(".draft-file")!;
-    fileLabel.textContent = DRAFT_FILENAMES[slot.dataset.draft ?? ""] ?? "";
-  }
+  draftLoadToken += 1;
+  draftFile = null;
+  draftPackage = "";
+  draftAutoName = "";
+  delete draftSlot.dataset.state;
+  draftInput.value = "";
+  draftFileLabel.textContent = "";
+  draftHint.dataset.i18n = "settings.create.importHint";
+  draftHint.textContent = translate(current.resolved, "settings.create.importHint");
   draftNameInput.value = "";
   setCreateStatus("note");
   updateCreateState();
@@ -1024,22 +1086,15 @@ function bytesToBase64(bytes: Uint8Array): string {
 async function createCharacter() {
   if (!isTauri || creatingSkin) return;
   const name = draftNameInput.value.trim();
-  const drafts = draftSlots.map((slot) => ({
-    slot: slot.dataset.draft ?? "",
-    file: draftFiles.get(slot.dataset.draft ?? ""),
-  }));
-  if (!name || drafts.some(({ file }) => !file)) return;
+  if (!name || !draftFile || !draftPackage) return;
   creatingSkin = true;
   updateCreateState();
   setCreateStatus("busy", translate(current.resolved, "settings.create.reading"));
   try {
-    const payloads = await Promise.all(
-      drafts.map(async ({ slot, file }) => ({
-        slot,
-        data: bytesToBase64(new Uint8Array(await file!.arrayBuffer())),
-      })),
-    );
-    const payload = await invoke<UserSkinPayload>("create_user_skin", { name, drafts: payloads });
+    const payload = await invoke<UserSkinPayload>("create_user_skin", {
+      name,
+      package: draftPackage,
+    });
     const pack = registerUserSkin(payload);
     if (!pack) throw new Error("invalid_user_skin");
     const view = await invoke<SettingsView>("set_skin", { skin: pack.id });
@@ -1048,9 +1103,7 @@ async function createCharacter() {
     switchPage("characters");
   } catch (error) {
     console.warn("failed to create skin", error);
-    const code = String(error).split(":")[0];
-    const key = CREATE_ERROR_KEYS[code] ?? "settings.create.err.generic";
-    setCreateStatus("error", translate(current.resolved, key));
+    setCreateStatus("error", packageErrorText(error));
   } finally {
     creatingSkin = false;
     updateCreateState();
