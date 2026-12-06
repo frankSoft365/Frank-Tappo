@@ -276,3 +276,29 @@ src/assets/skins/xigerika/
 
 - 站线：画布按六层 alpha 并集裁剪，并集底边由出拳层决定——body2 火花尾列到画布第 400 行，而常态层（head1/body1/default）底边只到第 351 行，空 49 行 ≈32u；再扣掉计数板 −2u 的上压，`display.drop = 46` 行，画布整体下移 30.06u，常态身体底边与板顶像素级贴合（392×392 探针实测 gap=0px，2026-11-30）。
 - 拍击火花完全来自图层原画：设计师在 body2/body3 动作层里画好的火花随出拳直接显示，前端不另绘；原 `display.impact` 锚点与 `#tap-impact` SVG 已删除（2026-11-30 用户反馈「由设计师提供角色原图的火花而非计数板提供火花」）。出拳时拳头与 baked 火花按母版设计压到板面上（母版身体底线第 499 行、左拳第 544 行）。
+
+## 13. 创作页角色包（ZIP，2026-12-06）
+
+画师画完六张图层后打成一个 ZIP 交付，用户只需在创作页导入这一个文件；应用解包后仍走原来的六图校验、裁剪与落盘，产出的仍是 format 1 动效角色（会眨眼、会拍手），与内置包同一套渲染。
+
+### 13.1 包结构
+
+ZIP 根目录（或整包套一层文件夹，Finder 压缩文件夹的产物都行）放六个固定文件名的透明 PNG：
+
+```
+default.png                  完整成品（静态回退与角色页预览）
+default-without-body.png     主体 · 睁眼（manifest 的 head1）
+close-eyes-without-body.png  主体 · 闭眼（head2）
+rise.png                     常态手臂（body1）
+left-hand.png                左手拍击（body2）
+right-hand.png               右手拍击（body3）
+```
+
+其它文件（如 `readme.txt`、`.DS_Store`、`__MACOSX/`）一律忽略；同名图层出现两次直接报错。这套文件名沿用旧六槽创作页的槽位文件名，此前按旧流程交付的稿子可直接打包复用。
+
+### 13.2 校验与限制
+
+- 六张必须是同一画布尺寸、背景透明的 PNG，单张最长边 ≤ 2048 px；睁眼稿与闭眼稿不得完全相同；任何一层不得全透明。
+- 包体 ≤ 64 MB，单层解压后 ≤ 32 MB（挡压缩炸弹）。
+- 选包时只即时检查六个文件名是否齐全（缺哪张按文件名提示）；画布/眼睛/透明层等契约在点「创建角色」时校验，错误码与旧六槽一致（`canvas_mismatch` / `same_eyes` / `empty_layer` / `not_png` / `interlaced` / `too_large`），另加 `not_zip` / `too_large_package` / `duplicate_draft`。
+- 生成结果与旧六槽流程完全一致：alpha 并集裁剪、按 body1 底边计算 `display.drop`、输出 `image + head1/head2/body1/body2/body3` 的 format 1 manifest。旧的逐个上传入口已下线；已落盘的旧用户包不受影响，仍可被 `list_user_skins` 读出。

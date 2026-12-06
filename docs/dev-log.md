@@ -525,3 +525,12 @@
 - 宽度：`.shortcut-field` 基准从 148px 缩到 74px（正好一半），空闲时按内容用 canvas `measureText` 自适应（74–148px，长组合不被截断；清空态的英文占位符「Click to set」量得 80px，完整显示），录入态固定 140px 容纳光标与提示，宽度切换带 0.16s 过渡。禁用态的 × 由「灰显」改为隐藏并让出右侧 padding——否则 74px 内放不下完整的「点击设置」。
 - 光标：readonly input 没有原生光标，改为录入态（草稿为空时）在输入中央叠加 1.5×13px 暖色竖条 + 「按下快捷键」提示（flex 居中，光标在文字左侧，仿原生输入框），竖条 `1.06s step-end` 无限闪烁；按住修饰键出现临时符号时自动隐藏，避免叠字。
 - 验证：`npm run build` 绿；内置浏览器对 :1420 真实 settings.html 合成事件 trace：空闲 74px → 聚焦 140px + 光标节点显示 + 原生 placeholder 透明 → 按住 Ctrl 光标隐藏（显示 ⌃）→ 松开恢复 → 失焦回 74px → × 清空后 × 隐藏、占位符完整（80px）→ 捕获 ⌃B 保存。光标动画计算样式为 `shortcut-caret-blink 1.06s steps(1)`（隐藏标签页里 `getAnimations()` 为空属不可见伪影）。真机观感待验收。
+
+### 创作页改为「角色包」单文件导入
+
+- 用户反馈：用户逐个上传六张图太麻烦；应由画师画完后把六张图整合成一个东西（压缩包、新文件等），用户只导入一个。六图生成角色的流程不变。
+- 方案：ZIP 角色包。包内放六个固定文件名的透明 PNG（`default.png`、`default-without-body.png`、`close-eyes-without-body.png`、`rise.png`、`left-hand.png`、`right-hand.png`，沿用旧六槽的文件名），允许整包套一层文件夹，其它文件忽略。新增依赖 `zip = "2"`（`default-features = false`、`features = ["deflate"]`，Cargo.lock 纯新增）。解包后转回原 `DraftInput`，`plan`/`create_in` 的契约校验、alpha 并集裁剪、`display.drop` 计算、format 1 manifest、落盘逻辑一行未动——因此产出仍是会眨眼/拍手的动效角色。
+- 命令：`create_user_skin(name, package)`（base64 ZIP）；新增 `inspect_user_skin_package(package)`，选包后即时返回已找到/缺少的图层文件名。防护：包 ≤ 64 MB、单层 ≤ 32 MB（挡压缩炸弹）、同名图层报 `duplicate_draft`、非 ZIP 报 `not_zip`；其余错误码沿用旧六图（`missing_draft`/`canvas_mismatch`/`same_eyes`/`empty_layer`/`not_png`/`interlaced`/`too_large`），另加 `too_large_package`。
+- 前端：单导入区只收 ZIP（`.zip`），选中后读取字节并调 inspect——齐全时显示「已识别 6 张图层」+「包名 · 大小」胶囊，缺层时红字按文件名列出；名称按包名去扩展名预填。创建成功仍走 `set_skin → render → 切到角色页`。旧的六槽逐个上传入口下线；已落盘的旧用户包仍能被 `list_user_skins` 读出。
+- 边界：同日先后误解过需求（先做了「单张 PNG 生成静态角色」），经用户澄清后回退为角色包方案；单图静态角色不复存在。
+- 验证：`cargo test --lib` 69 项通过（恢复原六图用例，新增 ZIP：根目录/套文件夹+杂项文件、缺层、重名、非 ZIP 用例）；真实素材（xigerika 六层 459×401）跑通手工管线测试；`npm run build` 绿；内置浏览器对 :1420 真实 settings.html 用 DataTransfer 注入 `初雪.zip`：进入已就绪态、提示「All 6 layers found」（浏览器环境无 Tauri，跳过 Rust 检查属预期）、名称预填「初雪」、创建按钮启用；注入 `hero.png`：提示不是可用角色包、按钮禁用。新二进制换入 `/private/tmp/FrankTappoDev.app` 同证书重签后重启（PID 73480，日志 `input_monitoring=true`、`shortcut=F9`，TCC 授权保持）。真机导入→创建→自动切换待验收。
