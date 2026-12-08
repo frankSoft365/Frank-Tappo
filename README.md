@@ -7,7 +7,7 @@
 ![西格莉卡](./src/assets/skins/xigerika/default.png)
 ![莫宁](./src/assets/skins/moning/default.png)
 
-- 状态：**0.3.2**（2026-12-07）；新增开机自动启动设置（默认开启）与内置莫宁角色；0.3.0 起角色资产统一为 format 1 分层模型（当前 xigerika、moning，配件列表清空）；Windows x64 安装包最新为 0.2.6，macOS Apple Silicon 发布 0.3.2
+- 状态：**0.3.2**（2026-12-07）；新增开机自动启动设置（默认开启）与内置莫宁角色；0.3.0 起角色资产统一为 format 1 分层模型（当前 xigerika、moning，配件列表清空）；Windows x64 与 macOS Apple Silicon 安装包均已发布 0.3.2
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
@@ -19,7 +19,7 @@
 - 内置莫宁角色包：format 1 六层，58×58 画布按 alpha 并集裁剪、展示宽度 300、贴板下移 7；角色页现在有西格莉卡与莫宁两个角色。
 - 合并 Windows 侧修复：隐藏时保持复杂遮挡区域、dev 构建跳过提权转交、快捷键录入器重做（占用/缺修饰键提示、自适应宽度）。
 - macOS 安装包：`Frank.Tappo_0.3.2_aarch64.dmg`（4,578,157 字节，SHA-256 `9bf19d25b765e834d9ecfba2afb15e29c284b72b159d139afa61b33f28ca6042`）。
-- Windows：本版仅发布 macOS DMG，未构建 Windows 安装包；Windows 用户继续使用 0.2.6。
+- Windows 安装包：`Frank.Tappo_0.3.2_x64-setup.exe`（NSIS，2,011,226 字节，SHA-256 `32d773a70cae62e72424cc988c08891b5927f5ed80ce054974bcb1a8b4837e6d`）。
 
 ## 0.3.1 更新
 
@@ -74,8 +74,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.2.6）：`Frank.Tappo_0.2.6_x64-setup.exe`（NSIS，1,945,087 字节，SHA-256 `aaac36dd6a85da1ab3f37580157180971c1782bcb3462f5be8c31dac6f57347b`），从 [Release v0.2.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.2.6) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.2.6。
-- 0.3.2 本次仅发布 macOS DMG，未构建 Windows 安装包；Windows 用户请继续使用 0.2.6。
+- 安装包（0.3.2）：`Frank.Tappo_0.3.2_x64-setup.exe`（NSIS，2,011,226 字节，SHA-256 `32d773a70cae62e72424cc988c08891b5927f5ed80ce054974bcb1a8b4837e6d`），从 [Release v0.3.2](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.2) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.3.2。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。

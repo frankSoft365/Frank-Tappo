@@ -550,4 +550,6 @@
 - 版本：`package.json`、`package-lock.json`（2 处）、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json`、`src/settings.ts` 的 `FALLBACK_VERSION` 均为 0.3.2（提交 f7db26d）。
 - 构建：`APPLE_SIGNING_IDENTITY="Apple Development: frankzhen2025@outlook.com (229C85AXHC)" npm run tauri -- build --bundles dmg`（exit 0）。产物 `Frank Tappo_0.3.2_aarch64.dmg`：4,578,157 字节，SHA-256 `9bf19d25b765e834d9ecfba2afb15e29c284b72b159d139afa61b33f28ca6042`。
 - 包内校验：`hdiutil verify` 返回 VALID；挂载后 `CFBundleShortVersionString` 为 0.3.2、arm64 单架构、`codesign --verify --deep --strict` 通过、hardened runtime、TeamIdentifier GML6M83HDT。
-- 发布：GitHub Release `v0.3.2` 仅附上述 macOS DMG；Windows 安装包未构建，Windows 用户继续使用 0.2.6。
+- 发布（macOS）：GitHub Release `v0.3.2` 附上述 macOS DMG。
+- 发布（Windows，2026-12-08）：`npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci`（exit 0；前置 `npm run build` 与 `cargo test --lib` 72 过 / 1 ignored）。产物 `Frank Tappo_0.3.2_x64-setup.exe`：2,011,226 字节，SHA-256 `32d773a70cae62e72424cc988c08891b5927f5ed80ce054974bcb1a8b4837e6d`；资产已上传 Release `v0.3.2`（GitHub digest 与本地一致），Release 正文与 README 同步为双平台安装包。
+- Windows 本机升级：静默安装 `/S /D=D:\Frank Tappo`（0.3.1→0.3.2，`DisplayVersion=0.3.2`；计数 84639 与 settings 未动）；UAC 一次重建计划任务 `\FrankTappo\FrankTappo`（LogonTrigger 启用）；启动日志 `[elevation] relaunching through the scheduled task`、session start `elevated=true`、F10 已注册。升级前 dev 回归：快捷键占用提示、设置窗 1058×754、隐藏桌宠时 Qoder 不冻结、莫宁皮肤切换均经用户实机确认。
