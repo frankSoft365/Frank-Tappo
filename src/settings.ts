@@ -24,7 +24,7 @@ if (isWindows) {
   document.documentElement.classList.add("is-windows");
 }
 const DEFAULT_SCALE = 0.4;
-const FALLBACK_VERSION = "0.3.2";
+const FALLBACK_VERSION = "0.3.3";
 const RELEASES_URL = "https://github.com/frankSoft365/Frank-Tappo/releases/latest";
 // Dev runs from target/debug and must never replace the installed app, so there the
 // update button only points at the release page; packaged builds update in place.
