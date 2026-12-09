@@ -612,3 +612,12 @@
 - 修改（`src/settings.ts`）：删掉加载后的自动检查与聚焦触发的过期重查（连同只服务它的 `lastUpdateCheckAt`）；结论行回到只在用户点「检查更新」后出现。静默通道保持不变：桌宠启动 1.5s 后查一次、每 6 小时复查，发现新版本只在齿轮按钮冒红点（`src/main.ts`，未改）。
 - 验证：`npm run build` 绿；内置浏览器打开 :1420/settings.html，加载 1.6s 后 `#update-status` 仍 hidden、按钮为「Check for updates」；点击后依次出现「Checking for updates…」→「You're up to date on v0.3.3」，控制台 0 warn/error。
 - 文档：`docs/updater.md` 第 1 节「入口」按新行为改写（平时只有齿轮红点，结论行需手动点击）。
+
+### v0.3.4 已发布（macOS 先行；Windows 未构建）
+
+- 范围：侧面配件相对锚点 + 首个配件包「小翼龙·冷凝」（width 156，attach v 0.5276）；更新检查改为「静默检查 + 点按钮才出结论」；修复设置页预览配件层不显示。版本号六处同步 0.3.3 → 0.3.4。
+- 校验：`cargo test --lib` 77 项全过（含配件校验器 attach 越界负向用例）；`npm run build` 绿。
+- 构建（`APPLE_SIGNING_IDENTITY` + `TAURI_SIGNING_PRIVATE_KEY`，`--bundles app` 而非 dmg——dmg 不出 updater 产物）：`Frank Tappo_0.3.4_aarch64.dmg` 5,508,625 B，SHA-256 `b90f3b3e9d526a848a70bdbfb32926b5293cd448991bca18362908c5df9c61dd`；updater 产物 `Frank Tappo.app.tar.gz` 4,454,595 B（`d5ed9ce3e10f66d74127fb16479af2f30ed0361f063ec0b350d676bf2699472b`）+ `.sig`。dmg `hdiutil verify` VALID，app `codesign --verify --deep --strict` 通过（TeamIdentifier GML6M83HDT，hardened runtime）。
+- 清单合并：`scripts/update-manifest.mjs` 只按宿主平台出 `darwin-aarch64`，且 URL 用带空格的原文件名；手改为点号资产名后与线上 0.3.3 的 `windows-x86_64` 条目合并（Windows 0.3.4 未构建，保持 0.3.3，Windows 客户端不会误报更新）。
+- 发布：`gh release create v0.3.4`，资产为 dmg / app.tar.gz / app.tar.gz.sig / latest.json（点号命名）；线上 `releases/latest/download/latest.json` 与本地合并清单逐字节比对通过。
+- 用户验证（用户要求）：不替用户替换 /Applications 安装版；dev 链已全部关闭（无 FrankTappoDev 进程、无 :1420 监听），安装版 0.3.3 由用户自行在设置页在线更新到 0.3.4 以验证 macOS 更新闭环。
