@@ -302,3 +302,29 @@ right-hand.png               右手拍击（body3）
 - 包体 ≤ 64 MB，单层解压后 ≤ 32 MB（挡压缩炸弹）。
 - 选包时只即时检查六个文件名是否齐全（缺哪张按文件名提示）；画布/眼睛/透明层等契约在点「创建角色」时校验，错误码与旧六槽一致（`canvas_mismatch` / `same_eyes` / `empty_layer` / `not_png` / `interlaced` / `too_large`），另加 `not_zip` / `too_large_package` / `duplicate_draft`。
 - 生成结果与旧六槽流程完全一致：alpha 并集裁剪、按 body1 底边计算 `display.drop`、输出 `image + head1/head2/body1/body2/body3` 的 format 1 manifest。旧的逐个上传入口已下线；已落盘的旧用户包不受影响，仍可被 `list_user_skins` 读出。
+
+## 14. 侧面配件与相对锚点（2026-12-09）
+
+配件包仍是一个 `manifest.json` + 一张静态 PNG（字段契约见 `src-tauri/tests/accessory_manifest.rs`）。本章新增可选字段 `attach`，让同一个配件能适配不同角色、包括创作页产出的用户角色，不再要求每个皮肤都手写挂点。
+
+### 14.1 `attach` 字段
+
+```jsonc
+"attach": { "u": 0.487, "v": 0.5276 }
+```
+
+- `u`：从主体 alpha 包围盒左边缘向右的比例（0–1）；`v`：从包围盒顶边缘向下的比例（0–1）。取值越界会被夹回。
+- 包围盒 = 活动皮肤稳定主体的 alpha 包围盒：format 1 取 `head1`（缺失时回退 `image`，因为手臂件在 body 层、head1 不随拍击状态变化），format 0 取 `up|open` 帧；在画布像素坐标里量。
+- 锚点 = `(bbox.x + u·bbox.w, bbox.y + v·bbox.h)`。`side: "left"` 时配件图片左下角对齐锚点，`side: "right"` 时右下角对齐。
+- 历史定标：小翼龙配件在 format 0 时代按两个角色的手写挂点落位（xigerika `(96, 79)`、moning `(90, 79)`，画布 197×164、drop 12），折算成相对锚点分别是 `(0.487, 0.603)` 与 `(0.453, 0.599)`。实装后在 dev 里按真机观感微调：v 0.603 → 0.5487 → 0.5064 → 0.5276（第一轮按屏上 4–5 px 抬高，第二轮先抬后折半收回，终态比初值高约屏上 5 px；1 屏 px ≈ xigerika 画布 4.25 px）。
+
+### 14.2 定位优先级
+
+1. 皮肤 manifest 的手动挂点 `mounts.side.<side>`——画面要求精确时用，格式不变；
+2. 配件 `attach` 推导——跨角色默认路径，每个皮肤各自推导；
+3. 两者都没有 → 配件隐藏（旧行为）。
+
+### 14.3 校验器与运行时
+
+- Rust 校验器接受可选 `attach`，`u`/`v` 必须是 0–1 的有限数。
+- `src/accessories.ts` 的 `resolveMount` 是宠物窗与设置页预览共用的唯一入口；包围盒按图层 URL 缓存（Promise 级，测量失败缓存 null 防重复扫描），皮肤切换用代次计数保证只有最新一次落到 DOM，避免异步测量乱序。

@@ -2,7 +2,8 @@
 //!
 //! 一个配件包 = `src/assets/accessories/<id>/manifest.json` + 一张静态 PNG。
 //! 这里只判包自身的完整性：字段契约、哈希、文件安全与透明通道；挂点归皮肤包校验器管
-//! （`mounts.side`），配件和皮肤的组合兼容性由前端在运行时决定。
+//! （`mounts.side`），跨角色的相对锚点由配件自己用可选 `attach` 声明（0–1，相对主体
+//! alpha 包围盒），配件和皮肤的组合兼容性由前端在运行时决定。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,13 @@ struct License {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Attach {
+    u: f64,
+    v: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Manifest {
     format: u32,
     id: String,
@@ -38,6 +46,8 @@ struct Manifest {
     file: String,
     width: u32,
     layer: String,
+    #[serde(default)]
+    attach: Option<Attach>,
     sha256: String,
 }
 
@@ -192,6 +202,15 @@ fn validate(dir: &Path) -> Report {
             "width = 0：配件显示宽度必须大于 0（以 300 宽的角色为基准，运行时会随皮肤等比缩放）"
                 .to_string(),
         );
+    }
+    if let Some(attach) = &manifest.attach {
+        let in_range = |value: f64| (0.0..=1.0).contains(&value);
+        if !in_range(attach.u) || !in_range(attach.v) {
+            rep.fail(format!(
+                "attach = {{ u: {}, v: {} }} 越界：u/v 必须落在 0–1（相对主体 alpha 包围盒的比例）",
+                attach.u, attach.v
+            ));
+        }
     }
     if manifest.file.contains('/') || manifest.file.contains('\\') || manifest.file.starts_with('.') {
         rep.fail(format!(

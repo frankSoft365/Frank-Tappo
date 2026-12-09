@@ -735,6 +735,16 @@ html:not(.is-windows) .windows-only {
   display: none;
 }
 
+/* Front-layer accessories live in this overlay so they paint above the HTML character img
+   while staying inside an SVG, where the disc mask applies. */
+#character-preview-front {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .menu-bar {
   display: inline-flex;
   gap: 4px;

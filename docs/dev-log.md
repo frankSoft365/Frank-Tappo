@@ -591,3 +591,24 @@
 - 发布：macOS 三个资产（dmg / app.tar.gz / .sig）上传到既有 v0.3.3 Release（tag 已固定在 7d8304b，不移动），`latest.json` 覆盖替换。
 - 本机升级：/Applications 替换安装 0.3.3（DMG 内 app 签名校验通过），旧 0.3.2 暂存 `/tmp/FrankTappo-0.3.2-backup-221627.app`；首启日志 0.3.3、`input_monitoring=true`、CGEventTap 监听正常，TCC 授权随同证书升级保留；开机自启 LaunchAgent 指回 `/Applications/Frank Tappo.app`。
 - 遗留：macOS 的在线更新闭环（0.3.3→0.3.4）待下个版本发布后验证；0.3.2 及更早仍需手动安装一次 0.3.3。
+
+### 侧面配件相对锚点（format 0 扩展）
+
+- 需求（用户提出）：「我在想配件功能如何做」「我考虑配件对不同角色甚至创作角色的适配性」→ 选定方案①：配件声明相对锚点，运行时按活动皮肤的包围盒推导；手动挂点保留为覆盖。
+- 契约：配件 manifest 新增可选 `attach: { u, v }`（0–1；u 从主体 alpha 包围盒左缘向右、v 从顶缘向下）。锚点 = `(bbox.x + u·bbox.w, bbox.y + v·bbox.h)`；`side: "left"` 时配件左下角对齐，`"right"` 时右下角对齐。包围盒来源：format 1 取 `head1`（缺失回退 `image`；手臂件不参与，拍击时锚点不漂），format 0 取 `up|open` 帧。
+- 定位优先级：皮肤 `mounts.side`（手动）> 配件 `attach`（推导）> 隐藏。创作页 ZIP 六文件契约不动（2026-12-06 已拍板）。
+- 历史定标：format 0 时代小翼龙在两个角色的手写挂点（xigerika (96, 79)、moning (90, 79)，画布 197×164、drop 12）折算相对锚点为 (0.487, 0.603) 与 (0.453, 0.599)，v 几乎重合，说明相对锚点能复现当时的人工落位。
+- 实现：`src/accessories.ts` 新增 `resolveMount`（宠物窗与设置页预览共用）；alpha 包围盒按图层 URL 缓存（测量失败也缓存 null），皮肤切换用代次计数，异步测量只有最新一次能落 DOM。
+- 顺带修复（0.3.x 重构遗留）：设置页角色改为 SVG 之上的 HTML `img` 后，旧 `before/after` 会把配件 `<image>` 移出 `<svg>`（整段不渲染），且 front 层永远压在角色下。改为 front 层挂进新加的 `#character-preview-front` 覆盖 SVG、behind 留在基座 SVG，盘沿遮罩照旧生效。
+- 校验器：Rust 配件校验器接受 `attach` 并拒绝越界（负向用例 u = 1.5 报 FAIL）。
+- 验证（先以临时夹具 dragon 验证）：`npm run build` 绿；浏览器探针 xigerika 推导 (224.0, 212.3)、moning (28.2, 30.8)，截图构图与 format 0 时代验收位一致；四连快速切肤后终态位置正确；设置页预览两角色正常、取消装备即隐藏；两页控制台无 warn/error。
+- 正式配件包落地（2026-12-09，用户供图）：`src/assets/accessories/dragon/`（97×97 RGBA，sha256 `1f3f6f68…`，layer front、side left），校验器 0 fail（仅 license note：来源待确认）。实机微调：width 142 → 156（+10% 小步）；`attach.v` 0.603 → 0.5487 → 0.5064 → 0.5276（首轮抬高屏上 4–5 px，次轮再抬 3–4 px 后按用户要求折半降回，终态比初值高约 5 px；缩放 0.36、xigerika 画布 459 宽，1 屏 px ≈ 画布 4.25 px）。
+- 文档：`docs/skin-manifest.md` 新增第 14 章（attach 契约、优先级、校验器与运行时）。
+
+### 更新检查改为「静默检查 + 手动结论」（2026-12-09）
+
+- 用户原话：「版本更新那里，应该是用户点击检查更新时，才有下面那一行当前版本的结论，平时你只需要私下检查，版本落后才冒红点提醒的」。
+- 现状问题：设置页加载 800ms 后自动检查一次、之后每次窗口聚焦且距上次检查超 30 分钟又会自动查——结论行（已是最新/发现新版本）没点按钮就冒出来。
+- 修改（`src/settings.ts`）：删掉加载后的自动检查与聚焦触发的过期重查（连同只服务它的 `lastUpdateCheckAt`）；结论行回到只在用户点「检查更新」后出现。静默通道保持不变：桌宠启动 1.5s 后查一次、每 6 小时复查，发现新版本只在齿轮按钮冒红点（`src/main.ts`，未改）。
+- 验证：`npm run build` 绿；内置浏览器打开 :1420/settings.html，加载 1.6s 后 `#update-status` 仍 hidden、按钮为「Check for updates」；点击后依次出现「Checking for updates…」→「You're up to date on v0.3.3」，控制台 0 warn/error。
+- 文档：`docs/updater.md` 第 1 节「入口」按新行为改写（平时只有齿轮红点，结论行需手动点击）。

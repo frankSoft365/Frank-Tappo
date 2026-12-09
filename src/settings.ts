@@ -8,7 +8,7 @@ import type { Update } from "@tauri-apps/plugin-updater";
 
 import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
-import { listAccessories } from "./accessories";
+import { listAccessories, resolveMount } from "./accessories";
 import type { AccessoryEntry } from "./accessories";
 import { DEFAULT_SKIN_ID, ensureUserSkinsLoaded, listSkins, registerUserSkin } from "./skins";
 import type { SkinPack, UserSkinPayload } from "./skins";
@@ -120,6 +120,7 @@ const characterPreviewAccessory = document.querySelector<SVGImageElement>(
   "#character-preview-accessory",
 )!;
 const characterPreviewSvg = document.querySelector<SVGSVGElement>("#character-preview-svg")!;
+const characterPreviewFront = document.querySelector<SVGSVGElement>("#character-preview-front")!;
 const previewDisc = document.querySelector<SVGImageElement>("#preview-disc")!;
 const previewMaskImage = document.querySelector<SVGImageElement>("#preview-mask-image")!;
 previewDisc.setAttribute("href", previewDiscUrl);
@@ -165,7 +166,6 @@ let pendingUpdate: Update | null = null;
 let downloadedBytes = 0;
 let updateContentLength = 0;
 let updateErrorKey: "settings.checkFailed" | "settings.updateFailed" = "settings.checkFailed";
-let lastUpdateCheckAt = 0;
 
 // Mirrors the character image geometry in settings.html: a 197-wide canvas drawn at
 // 246.64, against the pet's 300-unit reference width.
@@ -251,14 +251,30 @@ function effectiveSkinId(skin: string) {
   return packs[0]?.id;
 }
 
+let previewAccessoryGeneration = 0;
+
 function renderPreviewAccessory() {
+  const generation = ++previewAccessoryGeneration;
   const active = effectiveSkinId(current.skin);
   const pack = listSkins().find((item) => item.id === active);
   const entry = listAccessories().find(
     (item) => item.id === equippedAccessoryId(current.accessory),
   );
-  const mount = pack && entry ? pack.manifest.mounts?.side?.[entry.side] : undefined;
-  if (!pack || !entry || !mount) {
+  if (!pack || !entry) {
+    characterPreviewAccessory.setAttribute("hidden", "");
+    return;
+  }
+  void positionPreviewAccessory(pack, entry, generation);
+}
+
+async function positionPreviewAccessory(
+  pack: SkinPack,
+  entry: AccessoryEntry,
+  generation: number,
+) {
+  const mount = await resolveMount(pack, entry);
+  if (generation !== previewAccessoryGeneration) return;
+  if (!mount) {
     characterPreviewAccessory.setAttribute("hidden", "");
     return;
   }
@@ -275,11 +291,10 @@ function renderPreviewAccessory() {
   characterPreviewAccessory.setAttribute("width", String(width));
   characterPreviewAccessory.setAttribute("height", String(height));
   characterPreviewAccessory.removeAttribute("hidden");
-  if (entry.layer === "behind") {
-    characterPreview.before(characterPreviewAccessory);
-  } else {
-    characterPreview.after(characterPreviewAccessory);
-  }
+  // Keep the accessory inside an SVG so the disc mask still clips it; "front" needs the
+  // overlay above the HTML character img, "behind" stays in the base svg under the img.
+  const layer = entry.layer === "behind" ? characterPreviewSvg : characterPreviewFront;
+  layer.appendChild(characterPreviewAccessory);
 }
 
 function renderCharacters() {
@@ -473,7 +488,6 @@ async function checkForUpdates() {
     updateErrorKey = "settings.checkFailed";
     updateState = "error";
   }
-  lastUpdateCheckAt = Date.now();
   renderUpdate();
 }
 
@@ -1424,16 +1438,7 @@ async function init() {
   void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
     if (!focused) return;
     armPointerIdle();
-    // The settings window is reused, so a fresh focus is the natural moment to
-    // refresh a check that went stale while the window sat hidden.
-    const stale = Date.now() - lastUpdateCheckAt > 30 * 60 * 1000;
-    if (stale && !isUpdateBusy()) void checkForUpdates();
   });
-  // Check once on load so opening settings surfaces available updates without
-  // a manual click; the badge on the pet's gear tile hints before that.
-  window.setTimeout(() => {
-    if (updateState === "idle") void checkForUpdates();
-  }, 800);
 }
 
 void init();

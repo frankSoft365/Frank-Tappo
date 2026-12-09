@@ -357,6 +357,9 @@
               </svg>
               <!-- HTML img instead of <image>: WebKit ignores image-rendering: pixelated on SVG images. -->
               <img id="character-preview" alt="" />
+              <!-- Front-layer accessories must stay inside an SVG (for the disc mask) yet paint above
+                   the HTML img, so src/settings.ts reparents #character-preview-accessory here. -->
+              <svg id="character-preview-front" viewBox="0 0 300 300" aria-hidden="true"></svg>
             </div>
 
             <nav class="menu-bar" role="tablist" aria-label="角色菜单">
