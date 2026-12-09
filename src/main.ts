@@ -41,7 +41,6 @@ initAccessories();
 void applySkin(skinOverride ?? DEFAULT_SKIN_ID);
 
 let armTimer: number | undefined;
-let armPending = false;
 let total = 0n;
 let counterLanguage = resolveLanguage("system");
 let countFormatter = new Intl.NumberFormat(counterLanguage, { useGrouping: false });
@@ -63,31 +62,42 @@ function updateCount(value: string) {
 }
 
 const ARM_DOWN_MS = 200;
-const ARM_UP_MS = 70;
+const ARM_MIN_MS = 50;
 
 type Hand = "left" | "right";
 
-// Each launch starts on the left hand; a completed strike flips to the other one.
+// Each launch starts on the left hand; a completed slap flips to the other one.
 let nextHand: Hand = "left";
+let armDownAt = 0;
 
 function raiseArm() {
   if (armTimer !== undefined) window.clearTimeout(armTimer);
   armTimer = undefined;
-  armPending = false;
   stage.dataset.hand = "up";
 }
 
+// Every press lands as its own slap, so a fast burst claps as fast as the keys
+// arrive instead of draining a slow queue. The release event normally raises
+// the hand at the physical key-up; ARM_DOWN_MS stays as the ceiling for presses
+// nothing tracks a release for (macOS modifiers, lost events).
 function strikeArm() {
+  armDownAt = performance.now();
   stage.dataset.hand = nextHand;
   nextHand = nextHand === "left" ? "right" : "left";
-  armTimer = window.setTimeout(() => {
-    armTimer = undefined;
-    stage.dataset.hand = "up";
-    if (armPending) {
-      armPending = false;
-      armTimer = window.setTimeout(strikeArm, ARM_UP_MS);
-    }
-  }, ARM_DOWN_MS);
+  if (armTimer !== undefined) window.clearTimeout(armTimer);
+  armTimer = window.setTimeout(raiseArm, ARM_DOWN_MS);
+}
+
+// A very quick tap still keeps ARM_MIN_MS of contact so the slap stays visible.
+function releaseHand() {
+  if (armTimer === undefined) return;
+  const remaining = ARM_MIN_MS - (performance.now() - armDownAt);
+  if (remaining <= 0) {
+    raiseArm();
+    return;
+  }
+  window.clearTimeout(armTimer);
+  armTimer = window.setTimeout(raiseArm, remaining);
 }
 
 const BLINK_CLOSED_MS = 280;
@@ -109,9 +119,7 @@ window.setTimeout(blink, BLINK_GAP_MIN_MS);
 
 function tapHand() {
   if (document.hidden) return;
-  // Faster inputs coalesce into one owed strike so the arm keeps a visible down-up rhythm.
-  if (armTimer === undefined) strikeArm();
-  else armPending = true;
+  strikeArm();
 }
 
 async function initInput() {
@@ -119,6 +127,7 @@ async function initInput() {
     updateCount(event.payload.total);
     tapHand();
   });
+  await listen("input:release", () => releaseHand());
   updateCount(await invoke<string>("get_input_count"));
 }
 

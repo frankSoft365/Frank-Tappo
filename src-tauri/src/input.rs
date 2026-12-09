@@ -21,6 +21,11 @@ struct Input {
     total: String,
 }
 
+#[derive(Clone, Serialize)]
+struct Release {
+    hold_ms: u64,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct StoredCount {
@@ -193,9 +198,68 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn emit_activity(app: &AppHandle) {
+// One physical action can surface as several presses: a chord presses two keys,
+// a single mouse packet reports several buttons, or a key and a click land
+// together. Only the first press of such a burst counts; anything arriving
+// within this window of the burst start is the same action. The window is
+// measured from the burst start (not the previous press) so sustained fast
+// input (typing, click spam) still counts every press. True simultaneity
+// reaches the OS within a few milliseconds of device polling, while deliberate
+// sequential presses land 30 ms apart at the fastest, so 25 ms covers the
+// hardware stagger without swallowing presses a human can order.
+const SIMULTANEOUS_WINDOW: Duration = Duration::from_millis(25);
+
+#[derive(Default)]
+struct PressBurst {
+    started: Option<Instant>,
+}
+
+impl PressBurst {
+    fn admit(&mut self, now: Instant) -> bool {
+        if let Some(started) = self.started {
+            if now.duration_since(started) < SIMULTANEOUS_WINDOW {
+                return false;
+            }
+        }
+        self.started = Some(now);
+        true
+    }
+}
+
+static PRESS_BURST: Mutex<PressBurst> = Mutex::new(PressBurst { started: None });
+
+// The physical control that produced the current counted clap. The hand leaves
+// the counter board when exactly this control is released; releasing a chord
+// partner or an older press does not end a newer clap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PressSource {
+    Key(u32),
+    Mouse(u8),
+    Pad(gilrs::Button),
+    // macOS reports modifier presses as flag deltas without a stable per-key
+    // identity, so its claps keep the fixed dwell instead of a release.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Untracked,
+}
+
+struct Clap {
+    owner: PressSource,
+    pressed_at: Instant,
+}
+
+static CURRENT_CLAP: Mutex<Option<Clap>> = Mutex::new(None);
+
+fn emit_press(app: &AppHandle, source: PressSource) {
+    let now = Instant::now();
+    if !PRESS_BURST.lock().unwrap().admit(now) {
+        return;
+    }
     let counter = app.state::<Arc<Counter>>();
     if let Some(total) = counter.increment() {
+        *CURRENT_CLAP.lock().unwrap() = Some(Clap {
+            owner: source,
+            pressed_at: now,
+        });
         // Counting is authoritative even if no webview is visible or emission fails.
         let _ = app.emit(
             "input:activity",
@@ -207,10 +271,39 @@ fn emit_activity(app: &AppHandle) {
     }
 }
 
+fn emit_release(app: &AppHandle, source: PressSource) {
+    let hold = {
+        let mut current = CURRENT_CLAP.lock().unwrap();
+        match current.as_ref() {
+            Some(clap) if clap.owner == source => {
+                let hold = Instant::now().saturating_duration_since(clap.pressed_at);
+                *current = None;
+                Some(hold)
+            }
+            _ => None,
+        }
+    };
+    if let Some(hold) = hold {
+        let _ = app.emit(
+            "input:release",
+            Release {
+                hold_ms: hold.as_millis() as u64,
+            },
+        );
+    }
+}
+
+// macOS still counts presses without per-source release tracking.
+#[cfg(target_os = "macos")]
+fn emit_activity(app: &AppHandle) {
+    emit_press(app, PressSource::Untracked);
+}
+
 pub fn spawn_listener(app: AppHandle) {
     platform::spawn(app);
 }
 
+#[cfg(test)]
 fn is_gamepad_press(event: gilrs::EventType) -> bool {
     // gilrs already emits ButtonPressed for analog-to-button hysteresis crossings.
     matches!(event, gilrs::EventType::ButtonPressed(_, _))
@@ -252,11 +345,13 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                     EventType::Disconnected => {
                         ready_at.remove(&event.id);
                     }
-                    activity
-                        if is_gamepad_press(activity)
-                            && ready_at.get(&event.id).is_some_and(|ready| now >= *ready) =>
+                    EventType::ButtonPressed(button, _)
+                        if ready_at.get(&event.id).is_some_and(|ready| now >= *ready) =>
                     {
-                        emit_activity(&app);
+                        emit_press(&app, PressSource::Pad(button));
+                    }
+                    EventType::ButtonReleased(button, _) => {
+                        emit_release(&app, PressSource::Pad(button));
                     }
                     _ => {}
                 }
@@ -671,7 +766,7 @@ mod platform {
         WM_NCCREATE, WNDCLASSEXW,
     };
 
-    use super::emit_activity;
+    use super::{PressSource, emit_press, emit_release};
 
     const RI_KEY_BREAK: u16 = 0x01;
     const RI_KEY_E0: u16 = 0x02;
@@ -685,6 +780,13 @@ mod platform {
         (0x0100, 0x0200, 5),
     ];
 
+    // One raw input packet can report several button changes at once.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum PressSignal {
+        Press(PressSource),
+        Release(PressSource),
+    }
+
     #[derive(Default)]
     struct PressState {
         keys: HashSet<u32>,
@@ -692,32 +794,42 @@ mod platform {
     }
 
     impl PressState {
-        fn keyboard(&mut self, vkey: u16, make_code: u16, flags: u16) -> u32 {
+        fn keyboard(&mut self, vkey: u16, make_code: u16, flags: u16) -> Option<PressSignal> {
             // 0xFF is a synthesised event Windows could not map to a physical key.
             if vkey == 0xFF {
-                return 0;
+                return None;
             }
             // Scan code plus E0/E1 keeps left/right and keypad variants distinct.
             let key = u32::from(make_code) | (u32::from(flags & (RI_KEY_E0 | RI_KEY_E1)) << 16);
             if flags & RI_KEY_BREAK != 0 {
-                self.keys.remove(&key);
-                0
-            } else {
-                u32::from(self.keys.insert(key))
+                return self
+                    .keys
+                    .remove(&key)
+                    .then_some(PressSignal::Release(PressSource::Key(key)));
             }
+            self.keys
+                .insert(key)
+                .then_some(PressSignal::Press(PressSource::Key(key)))
         }
 
-        fn mouse(&mut self, button_flags: u16) -> u32 {
-            let mut presses = 0;
+        fn mouse(&mut self, button_flags: u16) -> Vec<PressSignal> {
+            let mut signals = Vec::new();
             for (down, up, button) in RI_MOUSE_BUTTONS {
                 if button_flags & down != 0 && self.buttons.insert(button) {
-                    presses += 1;
+                    signals.push(PressSignal::Press(PressSource::Mouse(button)));
                 }
-                if button_flags & up != 0 {
-                    self.buttons.remove(&button);
+                if button_flags & up != 0 && self.buttons.remove(&button) {
+                    signals.push(PressSignal::Release(PressSource::Mouse(button)));
                 }
             }
-            presses
+            signals
+        }
+    }
+
+    fn dispatch(app: &AppHandle, signal: PressSignal) {
+        match signal {
+            PressSignal::Press(source) => emit_press(app, source),
+            PressSignal::Release(source) => emit_release(app, source),
         }
     }
 
@@ -842,20 +954,26 @@ mod platform {
                     );
                     if copied != u32::MAX {
                         let sink = &mut *sink;
-                        let presses = match raw.header.dwType {
+                        match raw.header.dwType {
                             RIM_TYPEKEYBOARD => {
                                 let keyboard: RAWKEYBOARD = raw.data.keyboard;
-                                sink.presses
-                                    .keyboard(keyboard.VKey, keyboard.MakeCode, keyboard.Flags)
+                                if let Some(signal) = sink.presses.keyboard(
+                                    keyboard.VKey,
+                                    keyboard.MakeCode,
+                                    keyboard.Flags,
+                                ) {
+                                    dispatch(&sink.app, signal);
+                                }
                             }
                             RIM_TYPEMOUSE => {
                                 let mouse = raw.data.mouse;
-                                sink.presses.mouse(mouse.Anonymous.Anonymous.usButtonFlags)
+                                for signal in
+                                    sink.presses.mouse(mouse.Anonymous.Anonymous.usButtonFlags)
+                                {
+                                    dispatch(&sink.app, signal);
+                                }
                             }
-                            _ => 0,
-                        };
-                        for _ in 0..presses {
-                            emit_activity(&sink.app);
+                            _ => {}
                         }
                     }
                 }
@@ -870,33 +988,72 @@ mod platform {
     mod tests {
         use super::*;
 
+        fn key_press(signal: Option<PressSignal>) -> Option<u32> {
+            match signal {
+                Some(PressSignal::Press(PressSource::Key(key))) => Some(key),
+                _ => None,
+            }
+        }
+
+        fn key_release(signal: Option<PressSignal>) -> Option<u32> {
+            match signal {
+                Some(PressSignal::Release(PressSource::Key(key))) => Some(key),
+                _ => None,
+            }
+        }
+
         #[test]
         fn key_holds_count_once_and_repeats_are_ignored() {
             let mut state = PressState::default();
-            assert_eq!(state.keyboard(0x57, 0x11, 0), 1);
+            assert_eq!(key_press(state.keyboard(0x57, 0x11, 0)), Some(0x11));
             for _ in 0..50 {
-                assert_eq!(state.keyboard(0x57, 0x11, 0), 0);
+                assert_eq!(state.keyboard(0x57, 0x11, 0), None);
             }
-            assert_eq!(state.keyboard(0x57, 0x11, RI_KEY_BREAK), 0);
-            assert_eq!(state.keyboard(0x57, 0x11, 0), 1);
+            assert_eq!(
+                key_release(state.keyboard(0x57, 0x11, RI_KEY_BREAK)),
+                Some(0x11)
+            );
+            assert_eq!(key_press(state.keyboard(0x57, 0x11, 0)), Some(0x11));
         }
 
         #[test]
         fn enter_and_numpad_enter_are_distinct_keys() {
             let mut state = PressState::default();
-            assert_eq!(state.keyboard(0x0D, 0x1C, 0), 1);
-            assert_eq!(state.keyboard(0x0D, 0x1C, RI_KEY_E0), 1);
-            assert_eq!(state.keyboard(0x0D, 0x1C, RI_KEY_E0 | RI_KEY_BREAK), 0);
-            assert_eq!(state.keyboard(0x0D, 0x1C, 0), 0);
-            assert_eq!(state.keyboard(0x0D, 0x1C, RI_KEY_BREAK), 0);
+            assert_eq!(key_press(state.keyboard(0x0D, 0x1C, 0)), Some(0x1C));
+            assert_eq!(
+                key_press(state.keyboard(0x0D, 0x1C, RI_KEY_E0)),
+                Some(0x1C | (u32::from(RI_KEY_E0) << 16))
+            );
+            assert_eq!(
+                key_release(state.keyboard(0x0D, 0x1C, RI_KEY_E0 | RI_KEY_BREAK)),
+                Some(0x1C | (u32::from(RI_KEY_E0) << 16))
+            );
+            assert_eq!(state.keyboard(0x0D, 0x1C, 0), None);
+            assert_eq!(
+                key_release(state.keyboard(0x0D, 0x1C, RI_KEY_BREAK)),
+                Some(0x1C)
+            );
         }
 
         #[test]
         fn phantom_key_is_ignored() {
             let mut state = PressState::default();
-            assert_eq!(state.keyboard(0xFF, 0x00, 0), 0);
-            assert_eq!(state.keyboard(0xFF, 0x00, RI_KEY_BREAK), 0);
+            assert_eq!(state.keyboard(0xFF, 0x00, 0), None);
+            assert_eq!(state.keyboard(0xFF, 0x00, RI_KEY_BREAK), None);
             assert!(state.keys.is_empty());
+        }
+
+        #[test]
+        fn key_release_only_fires_for_a_tracked_press() {
+            let mut state = PressState::default();
+            // Released while never seen pressed (e.g. held before the app started).
+            assert_eq!(state.keyboard(0x10, 0x1E, RI_KEY_BREAK), None);
+            assert_eq!(key_press(state.keyboard(0x10, 0x1E, 0)), Some(0x1E));
+            assert_eq!(
+                key_release(state.keyboard(0x10, 0x1E, RI_KEY_BREAK)),
+                Some(0x1E)
+            );
+            assert_eq!(state.keyboard(0x10, 0x1E, RI_KEY_BREAK), None);
         }
 
         #[test]
@@ -912,16 +1069,52 @@ mod platform {
             const X2_DOWN: u16 = 0x0100;
             const X2_UP: u16 = 0x0200;
             let mut state = PressState::default();
-            assert_eq!(state.mouse(LEFT_DOWN), 1);
-            assert_eq!(state.mouse(LEFT_DOWN), 0);
-            assert_eq!(state.mouse(LEFT_UP), 0);
-            assert_eq!(state.mouse(LEFT_DOWN), 1);
+            assert_eq!(
+                state.mouse(LEFT_DOWN),
+                [PressSignal::Press(PressSource::Mouse(1))]
+            );
+            assert!(state.mouse(LEFT_DOWN).is_empty());
+            assert_eq!(
+                state.mouse(LEFT_UP),
+                [PressSignal::Release(PressSource::Mouse(1))]
+            );
+            assert_eq!(
+                state.mouse(LEFT_DOWN),
+                [PressSignal::Press(PressSource::Mouse(1))]
+            );
             // One packet can report several new buttons plus an already-held one.
-            assert_eq!(state.mouse(RIGHT_DOWN | X1_DOWN | LEFT_DOWN), 2);
-            assert_eq!(state.mouse(RIGHT_UP), 0);
-            assert_eq!(state.mouse(RIGHT_DOWN), 1);
-            assert_eq!(state.mouse(MIDDLE_DOWN | X2_DOWN), 2);
-            assert_eq!(state.mouse(MIDDLE_UP | X2_UP | X1_UP | LEFT_UP | RIGHT_UP), 0);
+            assert_eq!(
+                state.mouse(RIGHT_DOWN | X1_DOWN | LEFT_DOWN),
+                [
+                    PressSignal::Press(PressSource::Mouse(2)),
+                    PressSignal::Press(PressSource::Mouse(4)),
+                ]
+            );
+            assert_eq!(
+                state.mouse(RIGHT_UP),
+                [PressSignal::Release(PressSource::Mouse(2))]
+            );
+            assert_eq!(
+                state.mouse(RIGHT_DOWN),
+                [PressSignal::Press(PressSource::Mouse(2))]
+            );
+            assert_eq!(
+                state.mouse(MIDDLE_DOWN | X2_DOWN),
+                [
+                    PressSignal::Press(PressSource::Mouse(3)),
+                    PressSignal::Press(PressSource::Mouse(5)),
+                ]
+            );
+            assert_eq!(
+                state.mouse(MIDDLE_UP | X2_UP | X1_UP | LEFT_UP | RIGHT_UP),
+                [
+                    PressSignal::Release(PressSource::Mouse(1)),
+                    PressSignal::Release(PressSource::Mouse(2)),
+                    PressSignal::Release(PressSource::Mouse(3)),
+                    PressSignal::Release(PressSource::Mouse(4)),
+                    PressSignal::Release(PressSource::Mouse(5)),
+                ]
+            );
             assert!(state.buttons.is_empty());
         }
 
@@ -929,11 +1122,14 @@ mod platform {
         fn wheel_and_motion_packets_do_not_count_or_disturb_holds() {
             const LEFT_DOWN: u16 = 0x0001;
             let mut state = PressState::default();
-            assert_eq!(state.mouse(LEFT_DOWN), 1);
-            assert_eq!(state.mouse(0x0400), 0); // vertical wheel
-            assert_eq!(state.mouse(0x0800), 0); // horizontal wheel
-            assert_eq!(state.mouse(0), 0); // pure motion
-            assert_eq!(state.mouse(LEFT_DOWN), 0); // still held
+            assert_eq!(
+                state.mouse(LEFT_DOWN),
+                [PressSignal::Press(PressSource::Mouse(1))]
+            );
+            assert!(state.mouse(0x0400).is_empty()); // vertical wheel
+            assert!(state.mouse(0x0800).is_empty()); // horizontal wheel
+            assert!(state.mouse(0).is_empty()); // pure motion
+            assert!(state.mouse(LEFT_DOWN).is_empty()); // still held
             assert!(state.buttons.contains(&1));
         }
     }
@@ -992,6 +1188,29 @@ mod tests {
             .unwrap(),
             serde_json::json!({ "ts": 123, "total": "9007199254740993" })
         );
+    }
+
+    #[test]
+    fn simultaneous_presses_of_one_burst_count_once() {
+        let mut burst = PressBurst::default();
+        let t0 = Instant::now();
+        assert!(burst.admit(t0));
+        assert!(!burst.admit(t0 + Duration::from_millis(1)));
+        assert!(!burst.admit(t0 + Duration::from_millis(24)));
+        // The window is measured from the burst start, so a press exactly one
+        // window later is a new action rather than part of the chord.
+        assert!(burst.admit(t0 + Duration::from_millis(25)));
+        assert!(!burst.admit(t0 + Duration::from_millis(49)));
+        assert!(burst.admit(t0 + Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn spaced_presses_of_any_device_count_individually() {
+        let mut burst = PressBurst::default();
+        let t0 = Instant::now();
+        for step in 0..20u64 {
+            assert!(burst.admit(t0 + Duration::from_millis(step * 60)), "{step}");
+        }
     }
 
     #[test]
