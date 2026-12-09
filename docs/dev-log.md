@@ -581,3 +581,13 @@
 - 发布：Release id 475273881，draft→上传 exe/.sig/latest.json→PATCH 发布；线上 `releases/latest/download/latest.json` 与本地 manifest 逐字节一致，指向 v0.3.3 资产。
 - 本机升级：关闭 dev 链（npm→CLI→cargo→vite 全树）→ `schtasks /end` 停 0.3.2 → 静默安装 0.3.3（/S，UAC 由用户点击）→ FileVersion 0.3.3 → `schtasks /run` 静默拉起（pid 13904）。counter（total=114129）与 settings（F10/xigerika/dragon/hidden=false）未动。
 - 遗留：0.3.3→0.3.4 的真实在线更新闭环待下个版本发布后验证；0.3.2 及更早仍需手动装一次 0.3.3+。
+
+### v0.3.3 macOS 版补发
+
+- 适配校验：`npm run build`（tsc + vite）通过；`cargo test` 在 macOS 77 项通过（含 CGEventTap 输入状态机、同拍边界、持久化并发）；唯一失败 `accessory_manifest` 是 0.2.x 遗留（0.3.0 配件包清空后该测试无包可校验），与本次无关。拍手在 macOS 的分支确认：共用 25ms 同拍闸门；修饰键无单键身份按 `Untracked` 走 200ms 固定兜底、不发 `input:release`；前端释放驱动逻辑跨平台一致。
+- TCC：裸 dev 二进制拿不到输入监控授权（TCC 按 app bundle 归属），改为 `/tmp/FrankTappoDev.app` 签名副本（同 identifier + Apple Development 证书）启动，日志 `input_monitoring=true`、`CGEventTap listening`；用户实机复测拍手节奏与同拍合并通过。
+- 构建（`APPLE_SIGNING_IDENTITY` + `TAURI_SIGNING_PRIVATE_KEY`）：`Frank Tappo_0.3.3_aarch64.dmg` 5,492,720 B，SHA-256 `e69ead1535e4497e192dd04dab520830347a414fe0503283894592358b1e9c05`；updater 产物 `Frank Tappo.app.tar.gz` 4,440,964 B（`a442ac7ea1be7a63e608725500c79cfcf6d0093ba7f3154bce572560d1eaf4af`）+ `.sig`。私钥由用户从 Windows 拷至本机 `/Users/frank/myCodes/secret-key/frank-tappo.key`（仓库外，勿提交）。
+- 清单合并：Windows 侧 latest.json 只有 `windows-x86_64`；在 Mac 上补 `darwin-aarch64`（URL 用点号资产名 `Frank.Tappo_0.3.3_aarch64.app.tar.gz`）后合并上传，线上 `releases/latest/download/latest.json` 与本地逐字节一致。
+- 发布：macOS 三个资产（dmg / app.tar.gz / .sig）上传到既有 v0.3.3 Release（tag 已固定在 7d8304b，不移动），`latest.json` 覆盖替换。
+- 本机升级：/Applications 替换安装 0.3.3（DMG 内 app 签名校验通过），旧 0.3.2 暂存 `/tmp/FrankTappo-0.3.2-backup-221627.app`；首启日志 0.3.3、`input_monitoring=true`、CGEventTap 监听正常，TCC 授权随同证书升级保留；开机自启 LaunchAgent 指回 `/Applications/Frank Tappo.app`。
+- 遗留：macOS 的在线更新闭环（0.3.3→0.3.4）待下个版本发布后验证；0.3.2 及更早仍需手动安装一次 0.3.3。
