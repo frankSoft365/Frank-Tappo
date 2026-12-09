@@ -621,3 +621,4 @@
 - 清单合并：`scripts/update-manifest.mjs` 只按宿主平台出 `darwin-aarch64`，且 URL 用带空格的原文件名；手改为点号资产名后与线上 0.3.3 的 `windows-x86_64` 条目合并（Windows 0.3.4 未构建，保持 0.3.3，Windows 客户端不会误报更新）。
 - 发布：`gh release create v0.3.4`，资产为 dmg / app.tar.gz / app.tar.gz.sig / latest.json（点号命名）；线上 `releases/latest/download/latest.json` 与本地合并清单逐字节比对通过。
 - 用户验证（用户要求）：不替用户替换 /Applications 安装版；dev 链已全部关闭（无 FrankTappoDev 进程、无 :1420 监听），安装版 0.3.3 由用户自行在设置页在线更新到 0.3.4 以验证 macOS 更新闭环。
+- 实测验证（2026-12-09，用户本人）：「挺顺利的」。0.3.3 安装版在设置页完成检查 → 下载 → 安装 → 自动重启为 0.3.4（`/Applications/Frank Tappo.app` CFBundleShortVersionString 已变为 0.3.4、进程正常运行），macOS 在线更新闭环首次真机打通（计数器与设置保留为更新器设计预期，本次未逐项核对数值）。
