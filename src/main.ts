@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { check } from "@tauri-apps/plugin-updater";
 
 import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
@@ -619,6 +620,18 @@ if (isTauri) {
   void refreshPermission();
   permissionTimer = window.setInterval(refreshPermission, 3000);
   window.addEventListener("focus", () => void refreshPermission());
+
+  // Headless check so the gear tile can hint at a waiting update; the settings
+  // window runs the real check and the in-place install.
+  const refreshUpdateBadge = async () => {
+    try {
+      if (await check()) settingsToggle.classList.add("update-available");
+    } catch {
+      // Offline or no release manifest yet; the settings page retries on open.
+    }
+  };
+  window.setTimeout(() => void refreshUpdateBadge(), 1500);
+  window.setInterval(() => void refreshUpdateBadge(), 6 * 60 * 60 * 1000);
 } else {
   applyLanguage({ language: "system", resolved: resolveLanguage("system") });
   equipAccessory(accessoryOverride);

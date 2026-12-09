@@ -275,6 +275,7 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
 }
 
 #settings-toggle {
+  position: relative;
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -299,6 +300,18 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
 #settings-toggle:focus-visible {
   outline: 1px solid #8a776e;
   outline-offset: -2px;
+}
+
+/* Unread-update dot; main.ts adds the class after a headless check. */
+#settings-toggle.update-available::after {
+  content: "";
+  position: absolute;
+  top: calc(6 * var(--pet-unit));
+  right: calc(6 * var(--pet-unit));
+  width: calc(10 * var(--pet-unit));
+  height: calc(10 * var(--pet-unit));
+  border-radius: 50%;
+  background: #e5484d;
 }
 
 #banner,

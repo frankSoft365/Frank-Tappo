@@ -563,3 +563,13 @@
 - 修复③「轻点停留也短」：按下记录拍击来源（键码/鼠标键/手柄按钮），物理抬起只对当前拍来源发 `input:release`；前端释放驱动收手（最短 50ms 可见、200ms 上限兜底；macOS 修饰键无单键身份，保持固定兜底）。
 - 验证：`cargo test --lib` 75 项通过（含同拍边界、来源归属、键/鼠标抬起信号用例）；`npm run build` 通过；dev 三轮用户实机复测均通过。
 - 机制文档：新增 [clap-mechanism.md](./clap-mechanism.md)（数据链路、同拍闸门、计数安全、动画机制、事件契约、常量表与决策记录）。
+
+### 应用内更新（tauri-plugin-updater）
+
+- 需求（用户提出）：「更新太频繁……如何让用户在原应用基础上更新，而不是删除旧应用，再下载新版本」。
+- 接入官方 `tauri-plugin-updater` + `tauri-plugin-process`；检查走 GitHub Release 静态清单 `releases/latest/download/latest.json`。旧版基于 raw.githubusercontent.com 的检查已废弃（该域在本机网络不可达，且只能跳浏览器手动装）。
+- 签名：`tauri signer generate` 生成 minisign 密钥对；私钥 `C:\Users\朕\.tauri\frank-tappo.key`（无密码、仓库外、须离线备份，丢失则无法再向老用户推送更新），公钥写入 `tauri.conf.json` 的 `plugins.updater.pubkey`；`createUpdaterArtifacts: true` 后打包必须带 `TAURI_SIGNING_PRIVATE_KEY`。
+- 安装：Windows NSIS `passive` 模式——安装器退出旧进程、就地覆盖、装完自动拉起新版；安装目录、计划任务、计数器与设置全部保持。macOS 走 `.app.tar.gz` 替换 + `relaunch()`，未在真机验证。
+- UX：设置页打开自动检查（30 分钟内重新聚焦不重复）、「立即更新」一键下载+安装（百分比进度）；桌宠齿轮新增小红点（启动 1.5s 静默检查 + 每 6 小时复查）；dev 构建只打开 release 页，绝不自装。
+- 发布链：新增 `scripts/update-manifest.mjs`（由包版本 + `.sig` 生成 latest.json，支持 Windows/macOS 条目）；操作手册见 [updater.md](./updater.md)。首次升级注意：0.3.2 及更早没有该插件，需手动安装一次带本功能的版本，此后在线更新。
+- 验证：`cargo test --lib` 全过；`npm run build` 通过；dev 实例设置页检查更新、错误降级（无 latest.json 时显示检查失败）与齿轮红点待实机验收。

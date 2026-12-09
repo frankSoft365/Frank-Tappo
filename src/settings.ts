@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check } from "@tauri-apps/plugin-updater";
+import type { Update } from "@tauri-apps/plugin-updater";
 
 import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
@@ -22,10 +25,10 @@ if (isWindows) {
 }
 const DEFAULT_SCALE = 0.4;
 const FALLBACK_VERSION = "0.3.2";
-// GitHub's unauthenticated API is rate-limited per IP; the raw manifest is CDN-served.
-const VERSION_MANIFEST_URL =
-  "https://raw.githubusercontent.com/frankSoft365/Frank-Tappo/main/package.json";
 const RELEASES_URL = "https://github.com/frankSoft365/Frank-Tappo/releases/latest";
+// Dev runs from target/debug and must never replace the installed app, so there the
+// update button only points at the release page; packaged builds update in place.
+const canSelfUpdate = isTauri && !import.meta.env.DEV;
 
 // The window gets hidden while the cursor still rests on the close button, and
 // WebKit keeps that hover state frozen until the pointer moves again; pin the
@@ -148,8 +151,21 @@ let pendingScale: { scale: number; save: boolean } | undefined;
 let scaleInFlight = false;
 let scaleEditing = false;
 let appVersion = FALLBACK_VERSION;
-let updateState: "idle" | "checking" | "latest" | "available" | "error" = "idle";
+type UpdateState =
+  | "idle"
+  | "checking"
+  | "latest"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "error";
+let updateState: UpdateState = "idle";
 let availableVersion = "";
+let pendingUpdate: Update | null = null;
+let downloadedBytes = 0;
+let updateContentLength = 0;
+let updateErrorKey: "settings.checkFailed" | "settings.updateFailed" = "settings.checkFailed";
+let lastUpdateCheckAt = 0;
 
 // Mirrors the character image geometry in settings.html: a 197-wide canvas drawn at
 // 246.64, against the pet's 300-unit reference width.
@@ -385,19 +401,10 @@ function displayVersion(version: string) {
   return trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
 }
 
-function versionParts(version: string): number[] | null {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/i.exec(version.trim());
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function isNewerVersion(latest: number[], currentParts: number[]) {
-  for (let index = 0; index < 3; index += 1) {
-    if (latest[index] !== currentParts[index]) {
-      return latest[index] > currentParts[index];
-    }
-  }
-  return false;
+function isUpdateBusy() {
+  return (
+    updateState === "checking" || updateState === "downloading" || updateState === "installing"
+  );
 }
 
 function updateMessage(key: string, version: string) {
@@ -406,72 +413,102 @@ function updateMessage(key: string, version: string) {
 
 function renderUpdate() {
   const language = current.resolved;
-  checkUpdateButton.disabled = updateState === "checking";
+  checkUpdateButton.disabled = isUpdateBusy();
   checkUpdateButton.textContent = translate(
     language,
-    updateState === "available" ? "settings.viewUpdate" : "settings.checkUpdate",
+    updateState === "available"
+      ? canSelfUpdate
+        ? "settings.updateNow"
+        : "settings.viewUpdate"
+      : "settings.checkUpdate",
   );
   updateStatus.hidden = updateState === "idle";
-  updateSpinner.hidden = updateState !== "checking";
+  updateSpinner.hidden = updateState !== "checking" && updateState !== "downloading";
   if (updateState === "checking") {
     updateStatusText.textContent = translate(language, "settings.checkingUpdate");
   } else if (updateState === "latest") {
     updateStatusText.textContent = updateMessage("settings.upToDate", appVersion);
   } else if (updateState === "available") {
     updateStatusText.textContent = updateMessage("settings.updateAvailable", availableVersion);
+  } else if (updateState === "downloading") {
+    const progress =
+      updateContentLength > 0
+        ? `${Math.min(100, Math.round((downloadedBytes / updateContentLength) * 100))}%`
+        : `${(downloadedBytes / (1024 * 1024)).toFixed(1)} MB`;
+    updateStatusText.textContent = updateMessage(
+      "settings.updateDownloading",
+      availableVersion,
+    ).replace("{progress}", progress);
+  } else if (updateState === "installing") {
+    updateStatusText.textContent = translate(language, "settings.updateInstalling");
   } else if (updateState === "error") {
-    updateStatusText.textContent = translate(language, "settings.checkFailed");
+    updateStatusText.textContent = translate(language, updateErrorKey);
   } else {
     updateStatusText.textContent = "";
   }
 }
 
-async function fetchLatestVersion() {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(VERSION_MANIFEST_URL, {
-      cache: "no-store",
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) throw new Error(`version manifest returned ${response.status}`);
-    const manifest: unknown = await response.json();
-    if (
-      typeof manifest !== "object" ||
-      manifest === null ||
-      typeof (manifest as { version?: unknown }).version !== "string"
-    ) {
-      throw new Error("invalid version manifest");
-    }
-    return (manifest as { version: string }).version.trim();
-  } finally {
-    window.clearTimeout(timeout);
-  }
-}
-
 async function checkForUpdates() {
-  if (updateState === "checking") return;
+  if (isUpdateBusy()) return;
   updateState = "checking";
   availableVersion = "";
+  pendingUpdate = null;
   renderUpdate();
   try {
-    let latestVersion = appVersion;
     if (isTauri) {
-      latestVersion = await fetchLatestVersion();
+      const update = await check({ timeout: 20000 });
+      if (update) {
+        pendingUpdate = update;
+        availableVersion = update.version;
+        updateState = "available";
+      } else {
+        updateState = "latest";
+      }
     } else {
       await new Promise<void>((resolve) => window.setTimeout(resolve, 650));
+      updateState = "latest";
     }
-    const latestParts = versionParts(latestVersion);
-    const currentParts = versionParts(appVersion);
-    if (!latestParts || !currentParts) throw new Error("invalid app version");
-    updateState = isNewerVersion(latestParts, currentParts) ? "available" : "latest";
-    if (updateState === "available") availableVersion = latestVersion;
   } catch (error) {
     console.warn("failed to check for updates", error);
+    updateErrorKey = "settings.checkFailed";
     updateState = "error";
   }
+  lastUpdateCheckAt = Date.now();
   renderUpdate();
+}
+
+async function installUpdate() {
+  if (!pendingUpdate || updateState !== "available" || !canSelfUpdate) return;
+  updateState = "downloading";
+  downloadedBytes = 0;
+  updateContentLength = 0;
+  renderUpdate();
+  try {
+    await pendingUpdate.downloadAndInstall((event) => {
+      if (event.event === "Started") {
+        updateContentLength = event.data.contentLength ?? 0;
+      } else if (event.event === "Progress") {
+        downloadedBytes += event.data.chunkLength;
+      }
+      renderUpdate();
+    });
+  } catch (error) {
+    console.warn("failed to install update", error);
+    updateErrorKey = "settings.updateFailed";
+    updateState = "error";
+    pendingUpdate = null;
+    renderUpdate();
+    return;
+  }
+  // On Windows the process exits inside downloadAndInstall and the installer
+  // restarts it; other platforms relaunch into the freshly installed build.
+  updateState = "installing";
+  renderUpdate();
+  try {
+    await relaunch();
+  } catch (error) {
+    console.warn("failed to relaunch after update", error);
+  }
 }
 
 function render(view: SettingsView) {
@@ -1234,6 +1271,10 @@ opacityInput.addEventListener("change", () => void saveOpacity());
 
 checkUpdateButton.addEventListener("click", () => {
   if (updateState === "available") {
+    if (canSelfUpdate && pendingUpdate) {
+      void installUpdate();
+      return;
+    }
     if (isTauri) {
       void invoke("open_latest_release").catch((error) =>
         console.warn("failed to open release page", error),
@@ -1275,7 +1316,11 @@ emailLink.addEventListener("click", (event) => {
 
 const LICENSES: ReadonlyArray<readonly [string, string]> = [
   ["@tauri-apps/api", "(Apache-2.0 OR MIT)"],
+  ["@tauri-apps/plugin-updater", "(Apache-2.0 OR MIT)"],
+  ["@tauri-apps/plugin-process", "(Apache-2.0 OR MIT)"],
   ["tauri", "(Apache-2.0 OR MIT)"],
+  ["tauri-plugin-updater", "(Apache-2.0 OR MIT)"],
+  ["tauri-plugin-process", "(Apache-2.0 OR MIT)"],
   ["serde", "(MIT OR Apache-2.0)"],
   ["serde_json", "(MIT OR Apache-2.0)"],
   ["sys-locale", "(MIT OR Apache-2.0)"],
@@ -1377,10 +1422,18 @@ async function init() {
     if (page === "general" || page === "characters" || page === "create") switchPage(page);
   });
   void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-    if (focused) {
-      armPointerIdle();
-    }
+    if (!focused) return;
+    armPointerIdle();
+    // The settings window is reused, so a fresh focus is the natural moment to
+    // refresh a check that went stale while the window sat hidden.
+    const stale = Date.now() - lastUpdateCheckAt > 30 * 60 * 1000;
+    if (stale && !isUpdateBusy()) void checkForUpdates();
   });
+  // Check once on load so opening settings surfaces available updates without
+  // a manual click; the badge on the pet's gear tile hints before that.
+  window.setTimeout(() => {
+    if (updateState === "idle") void checkForUpdates();
+  }, 800);
 }
 
 void init();
