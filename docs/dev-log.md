@@ -556,7 +556,7 @@
 
 ## 2026-12-09
 
-### v0.3.3：拍手机制三修复（用户实机验收通过，待发布）
+### v0.3.3：拍手机制三修复（用户实机验收通过，已随 v0.3.3 发布）
 
 - 修复①「同时按只计一次」：全局同拍闸门覆盖键鼠/手柄三路径，窗口从 burst 起点计算；100→50→25ms 经用户三轮实测收敛，50ms 仍会合并「人能分辨的先后」，25ms 定稿（边界测试 24ms 吞 / 25ms 算）。
 - 修复②「快速连按→缓慢拍手」：删除前端欠拍队列（单布尔合并 + 固定 200ms 下 + 70ms 上），改为每次计数立即拍击、左右手交替；拍手节奏 = 输入节奏。
@@ -572,4 +572,12 @@
 - 安装：Windows NSIS `passive` 模式——安装器退出旧进程、就地覆盖、装完自动拉起新版；安装目录、计划任务、计数器与设置全部保持。macOS 走 `.app.tar.gz` 替换 + `relaunch()`，未在真机验证。
 - UX：设置页打开自动检查（30 分钟内重新聚焦不重复）、「立即更新」一键下载+安装（百分比进度）；桌宠齿轮新增小红点（启动 1.5s 静默检查 + 每 6 小时复查）；dev 构建只打开 release 页，绝不自装。
 - 发布链：新增 `scripts/update-manifest.mjs`（由包版本 + `.sig` 生成 latest.json，支持 Windows/macOS 条目）；操作手册见 [updater.md](./updater.md)。首次升级注意：0.3.2 及更早没有该插件，需手动安装一次带本功能的版本，此后在线更新。
-- 验证：`cargo test --lib` 全过；`npm run build` 通过；dev 实例设置页检查更新、错误降级（无 latest.json 时显示检查失败）与齿轮红点待实机验收。
+- 验证：`cargo test --lib` 全过；`npm run build` 通过；dev 实例设置页检查更新与错误降级（无 latest.json 时显示检查失败）正常，齿轮红点已用 CDP 截图验证渲染。
+
+### v0.3.3 已发布（应用内更新首个启用版）
+
+- 提交：`fe3095b`（feat 应用内更新）→ `7d8304b`（bump 0.3.3，六处版本号）→ `5f4c16d`（fix manifest 支持 target triple 目录）；main 已推送，轻量 tag `v0.3.3`=7d8304b。注意：与同名分支冲突，tag 推送须用 `refs/tags/` 全名。
+- 构建：带 `TAURI_SIGNING_PRIVATE_KEY` 的 NSIS 构建（2m21s），产物 `Frank Tappo_0.3.3_x64-setup.exe` 2,846,211 B，SHA-256 `f7b66bc45f08dbb7cd751b159bb4a36660dc52efccc922998b560a46a23d7e31`，`.sig` 正常。资产按 GitHub 惯例重命名为点号形式后生成 latest.json。
+- 发布：Release id 475273881，draft→上传 exe/.sig/latest.json→PATCH 发布；线上 `releases/latest/download/latest.json` 与本地 manifest 逐字节一致，指向 v0.3.3 资产。
+- 本机升级：关闭 dev 链（npm→CLI→cargo→vite 全树）→ `schtasks /end` 停 0.3.2 → 静默安装 0.3.3（/S，UAC 由用户点击）→ FileVersion 0.3.3 → `schtasks /run` 静默拉起（pid 13904）。counter（total=114129）与 settings（F10/xigerika/dragon/hidden=false）未动。
+- 遗留：0.3.3→0.3.4 的真实在线更新闭环待下个版本发布后验证；0.3.2 及更早仍需手动装一次 0.3.3+。
