@@ -53,5 +53,5 @@ macOS 在 Mac 上构建，额外得到 `bundle/macos/Frank Tappo.app.tar.gz` + `
 | --- | --- |
 | 检查失败（错误态） | latest.json 未随 Release 上传，或网络不可达 github.com |
 | 下载后提示 signature verification failed | 打包私钥与内嵌公钥不配对 |
-| 更新后版本没变 | 上传的 exe 不是本次构建产物，或 latest.json 的 url 指向旧资产 |
-| macOS 检查失败 target not found | latest.json 缺 `darwin-*` 条目（在 Mac 上构建后补录） |
+| 更新后版本没变（Windows 装回旧版） | latest.json 顶层 `version` 是全局比较口径（没有平台级版本）。某平台未构建新版时，不能把该平台条目指向旧安装器：客户端会被提示新版，装回来的却是旧版。未构建期间先移除该平台条目，构建后再补录 |
+| 检查失败 target not found | latest.json 缺当前平台的条目（该平台新版未构建/未补录；如 Windows 0.3.4 未构建期间，windows 条目被暂时移除） |

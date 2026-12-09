@@ -622,3 +622,4 @@
 - 发布：`gh release create v0.3.4`，资产为 dmg / app.tar.gz / app.tar.gz.sig / latest.json（点号命名）；线上 `releases/latest/download/latest.json` 与本地合并清单逐字节比对通过。
 - 用户验证（用户要求）：不替用户替换 /Applications 安装版；dev 链已全部关闭（无 FrankTappoDev 进程、无 :1420 监听），安装版 0.3.3 由用户自行在设置页在线更新到 0.3.4 以验证 macOS 更新闭环。
 - 实测验证（2026-12-09，用户本人）：「挺顺利的」。0.3.3 安装版在设置页完成检查 → 下载 → 安装 → 自动重启为 0.3.4（`/Applications/Frank Tappo.app` CFBundleShortVersionString 已变为 0.3.4、进程正常运行），macOS 在线更新闭环首次真机打通（计数器与设置保留为更新器设计预期，本次未逐项核对数值）。
+- 2026-12-09 Windows 端报「更新失败」（用户反馈，原话「windows那边我试了，说更新失败，不知道咋回事」）：根因是合并清单的假设错误——插件 `RemoteRelease` 的 `version` 只有一份全局口径（平台条目只有 url+signature，没有平台级版本），`windows-x86_64` 仍指 0.3.3 安装器，导致 Windows 0.3.3 被提示「新版 0.3.4」却装回 0.3.3、版本永远不变。临时修复：从线上 latest.json 移除 windows 条目并覆盖上传（线上逐字节比对通过），Windows 检查将显示 target not found、不再诱发错误安装。正式修复 = 在 Windows 机构建 0.3.4（npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci，带签名私钥）后，用新 .sig 与 v0.3.4 exe URL 补录 windows 条目。
