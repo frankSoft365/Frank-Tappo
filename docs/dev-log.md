@@ -553,3 +553,13 @@
 - 发布（macOS）：GitHub Release `v0.3.2` 附上述 macOS DMG。
 - 发布（Windows，2026-12-08）：`npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci`（exit 0；前置 `npm run build` 与 `cargo test --lib` 72 过 / 1 ignored）。产物 `Frank Tappo_0.3.2_x64-setup.exe`：2,011,226 字节，SHA-256 `32d773a70cae62e72424cc988c08891b5927f5ed80ce054974bcb1a8b4837e6d`；资产已上传 Release `v0.3.2`（GitHub digest 与本地一致），Release 正文与 README 同步为双平台安装包。
 - Windows 本机升级：静默安装 `/S /D=D:\Frank Tappo`（0.3.1→0.3.2，`DisplayVersion=0.3.2`；计数 84639 与 settings 未动）；UAC 一次重建计划任务 `\FrankTappo\FrankTappo`（LogonTrigger 启用）；启动日志 `[elevation] relaunching through the scheduled task`、session start `elevated=true`、F10 已注册。升级前 dev 回归：快捷键占用提示、设置窗 1058×754、隐藏桌宠时 Qoder 不冻结、莫宁皮肤切换均经用户实机确认。
+
+## 2026-12-09
+
+### v0.3.3：拍手机制三修复（用户实机验收通过，待发布）
+
+- 修复①「同时按只计一次」：全局同拍闸门覆盖键鼠/手柄三路径，窗口从 burst 起点计算；100→50→25ms 经用户三轮实测收敛，50ms 仍会合并「人能分辨的先后」，25ms 定稿（边界测试 24ms 吞 / 25ms 算）。
+- 修复②「快速连按→缓慢拍手」：删除前端欠拍队列（单布尔合并 + 固定 200ms 下 + 70ms 上），改为每次计数立即拍击、左右手交替；拍手节奏 = 输入节奏。
+- 修复③「轻点停留也短」：按下记录拍击来源（键码/鼠标键/手柄按钮），物理抬起只对当前拍来源发 `input:release`；前端释放驱动收手（最短 50ms 可见、200ms 上限兜底；macOS 修饰键无单键身份，保持固定兜底）。
+- 验证：`cargo test --lib` 75 项通过（含同拍边界、来源归属、键/鼠标抬起信号用例）；`npm run build` 通过；dev 三轮用户实机复测均通过。
+- 机制文档：新增 [clap-mechanism.md](./clap-mechanism.md)（数据链路、同拍闸门、计数安全、动画机制、事件契约、常量表与决策记录）。
