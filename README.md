@@ -7,7 +7,7 @@
 ![西格莉卡](./src/assets/skins/xigerika/default.png)
 ![莫宁](./src/assets/skins/moning/default.png)
 
-- 状态：**0.3.4**（2026-12-09）；新增侧面配件系统（相对锚点自动挂接）与首个配件包「小翼龙·冷凝」；更新检查改为「静默检查 + 点按钮才出结论」；macOS Apple Silicon 已发布 0.3.4，Windows 0.3.4 暂未构建（继续用 0.3.3）
+- 状态：**0.3.4**（2026-12-09）；新增侧面配件系统（相对锚点自动挂接）与首个配件包「小翼龙·冷凝」；更新检查改为「静默检查 + 点按钮才出结论」；Windows x64 与 macOS Apple Silicon 安装包均已发布 0.3.4
 - 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
 - 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
 - 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
@@ -19,7 +19,7 @@
 - 更新检查更安静：设置页不再打开即自动检查，「已是最新 / 发现新版本」结论行只在用户点「检查更新」后出现，再点同一按钮才是下载安装。平时仍由桌宠在启动 1.5 秒后、之后每 6 小时静默检查，落后时只在齿轮按钮上冒红点。
 - 修复：设置页角色预览的配件层在 0.3.x 重构后不显示（前台配件改挂覆盖 SVG）。
 - macOS 安装包：`Frank.Tappo_0.3.4_aarch64.dmg`（5,508,625 字节，SHA-256 `b90f3b3e9d526a848a70bdbfb32926b5293cd448991bca18362908c5df9c61dd`）；应用内更新包 `Frank.Tappo_0.3.4_aarch64.app.tar.gz`（4,454,595 字节，SHA-256 `d5ed9ce3e10f66d74127fb16479af2f30ed0361f063ec0b350d676bf2699472b`）。
-- Windows：0.3.4 暂未构建安装包，Windows 用户继续使用 0.3.3（Windows 侧更新检查不会提示本版）。
+- Windows 安装包：`Frank.Tappo_0.3.4_x64-setup.exe`（NSIS，2,860,786 字节，SHA-256 `d08eed92526092573cffb4e622f2fea9b60663f90891b15acda3e06aacf088d8`）。0.3.3 用户可直接在设置页应用内更新到本版。
 
 ## 0.3.3 更新
 
@@ -91,7 +91,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.3.3）：`Frank.Tappo_0.3.3_x64-setup.exe`（NSIS，2,846,211 字节，SHA-256 `f7b66bc45f08dbb7cd751b159bb4a36660dc52efccc922998b560a46a23d7e31`），从 [Release v0.3.3](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.3) 下载；GitHub 展示资产名时会把空格规范成点号。0.3.4 暂未构建 Windows 安装包，Windows 最新版仍为 0.3.3。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.3.3。从 0.3.2 及更早升级同样需要手动安装一次 0.3.3，之后可在设置页在线更新。
+- 安装包（0.3.4）：`Frank.Tappo_0.3.4_x64-setup.exe`（NSIS，2,860,786 字节，SHA-256 `d08eed92526092573cffb4e622f2fea9b60663f90891b15acda3e06aacf088d8`），从 [Release v0.3.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.4) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.3.4。从 0.3.2 及更早升级需要手动安装一次 0.3.3 或 0.3.4，此后可在设置页在线更新。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
@@ -215,7 +215,7 @@ PRD.md                     产品需求文档
 - Windows 全窗口计数依赖登录计划任务静默提权：首次启动需在一次 UAC 中授权创建该任务，之后每次启动自动以管理员权限静默接管；计划任务对当前用户可见、可随时删除。取消授权则本次以普通权限运行（管理员权限窗口里的点击不计），下次启动自动重试。升级或移动安装位置后需重启一次应用以重建任务。
 - Windows 隐藏桌宠后，窗口仍出现在任务栏与 Alt+Tab 列表（缩略图为空白）：这是为保留任务栏图标而做的取舍。
 - 皮肤包 license TODO：xigerika 包剩 1 条 license fail（原画来源与再分发权限待确认），等素材归位与 manifest 三条口径拍板。
-- 应用内更新自 0.3.3 起提供；macOS 的 0.3.3 → 0.3.4 在线更新闭环已于 2026-12-09 真机验证通过（设置页检查 → 一键更新 → 自动重启为 0.3.4）。Windows 0.3.4 尚未构建：latest.json 暂不含 windows 条目，Windows 手动检查会显示失败而不是装错包；Windows 0.3.4 构建后补录条目即可恢复。
+- 应用内更新自 0.3.3 起提供；macOS 的 0.3.3 → 0.3.4 在线更新闭环已于 2026-12-09 真机验证通过（设置页检查 → 一键更新 → 自动重启为 0.3.4）。Windows 0.3.4 已构建并补录 manifest（2026-12-10）：latest.json 现同时包含 darwin-aarch64 与 windows-x86_64 条目，Windows 0.3.3 可在设置页手动更新到 0.3.4。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
 ## 隐私约定（不可妥协）

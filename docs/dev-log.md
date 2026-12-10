@@ -623,3 +623,11 @@
 - 用户验证（用户要求）：不替用户替换 /Applications 安装版；dev 链已全部关闭（无 FrankTappoDev 进程、无 :1420 监听），安装版 0.3.3 由用户自行在设置页在线更新到 0.3.4 以验证 macOS 更新闭环。
 - 实测验证（2026-12-09，用户本人）：「挺顺利的」。0.3.3 安装版在设置页完成检查 → 下载 → 安装 → 自动重启为 0.3.4（`/Applications/Frank Tappo.app` CFBundleShortVersionString 已变为 0.3.4、进程正常运行），macOS 在线更新闭环首次真机打通（计数器与设置保留为更新器设计预期，本次未逐项核对数值）。
 - 2026-12-09 Windows 端报「更新失败」（用户反馈，原话「windows那边我试了，说更新失败，不知道咋回事」）：根因是合并清单的假设错误——插件 `RemoteRelease` 的 `version` 只有一份全局口径（平台条目只有 url+signature，没有平台级版本），`windows-x86_64` 仍指 0.3.3 安装器，导致 Windows 0.3.3 被提示「新版 0.3.4」却装回 0.3.3、版本永远不变。临时修复：从线上 latest.json 移除 windows 条目并覆盖上传（线上逐字节比对通过），Windows 检查将显示 target not found、不再诱发错误安装。正式修复 = 在 Windows 机构建 0.3.4（npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci，带签名私钥）后，用新 .sig 与 v0.3.4 exe URL 补录 windows 条目。
+
+### Windows 0.3.4 构建补录（2026-12-10，解除「更新失败」临时状态）
+
+- 背景：macOS 先行发布 0.3.4 时 windows 条目仍指 0.3.3 安装器，插件全局 `version` 口径导致 Windows 0.3.3 被提示更新却装回 0.3.3（用户报「更新失败」），临时修复是从线上 latest.json 移除 windows 条目。
+- 构建（Windows 机，`TAURI_SIGNING_PRIVATE_KEY`）：2m10s → `Frank.Tappo_0.3.4_x64-setup.exe` 2,860,786 B，SHA-256 `d08eed92526092573cffb4e622f2fea9b60663f90891b15acda3e06aacf088d8`，`.sig` 正常；按惯例重命名点号资产。
+- 清单合并：`scripts/update-manifest.mjs` 出 windows 条目 → 与线上 interim manifest（darwin-aarch64）合并 → 覆盖替换 Release 资产 `latest.json`（先 DELETE 旧资产再上传；1297 B）；线上 `latest/download/latest.json` 与本地逐字节一致。
+- Release 正文追加 Windows 资产行；README 三处「暂未构建」同步更新；`FALLBACK_VERSION` 补升 0.3.4（远端 bump 漏掉的一处）。
+- 待验证：本机 0.3.3 设置页手动「检查更新」→ 发现 0.3.4 → 立即更新 → 自动重启，验证 Windows 在线更新闭环。
