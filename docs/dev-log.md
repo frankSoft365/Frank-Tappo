@@ -631,3 +631,13 @@
 - 清单合并：`scripts/update-manifest.mjs` 出 windows 条目 → 与线上 interim manifest（darwin-aarch64）合并 → 覆盖替换 Release 资产 `latest.json`（先 DELETE 旧资产再上传；1297 B）；线上 `latest/download/latest.json` 与本地逐字节一致。
 - Release 正文追加 Windows 资产行；README 三处「暂未构建」同步更新；`FALLBACK_VERSION` 补升 0.3.4（远端 bump 漏掉的一处）。
 - 待验证：本机 0.3.3 设置页手动「检查更新」→ 发现 0.3.4 → 立即更新 → 自动重启，验证 Windows 在线更新闭环。
+
+## 2026-12-11
+
+### 设置页预览配件与桌宠位置对齐
+
+- 用户反馈（原话）：「配件的预览不太对，实际配件的位置与角色页面的角色预览配件位置不一致」。
+- 根因：预览的 HTML `img#character-preview` 在 PREVIEW 框内走 `object-fit: contain`，459×401 画布放进 246.64×205.32 的框后左右各留 ~5.8u 空白；旧映射假设角色撑满整个 PREVIEW 框，配件被放大约 4.9%（156 宽在预览里按 128.25u 落下，应为 122.21u），锚点也按错误的内容框计算。
+- 修复（`src/settings.ts` `positionPreviewAccessory`）：改为按与浏览器相同的 contain-fit 内容矩形映射——`fit = min(PREVIEW.w/canvas.w, PREVIEW.h/canvas.h)`，`artX/artY` 为居中偏移，`width = entry.width·artWidth/300`，`anchorX = artX + mount.x·fit`，`y = artY + mount.y·fit − height`。提交 e1bc1ea。
+- 验证（内置浏览器探针，小翼龙 + 希格莉卡）：预览三个相对比例（挂点 x、底部 y、宽度，均相对角色内容矩形）= 0.48819 / 0.46319 / 0.52003；宠物窗口同口径实测 = 0.48811 / 0.46313 / 0.52000，两处一致到 1e-4；截图确认配件落在头部同侧。`npm run build` 绿。
+- 顺带答疑（用户问「为什么莫宁的龙配件比较小，西格丽卡的龙配件比较大」）：龙恒为 156u = 角色渲染宽的 52%，桌宠里两个角色渲染宽都是 300u，绝对大小相同；设置页预览按高度适配且框是横向的，正方形画布的莫宁宽只有 205.32u、横向画布的希格莉卡为 235.02u，预览里莫宁是「连人带龙」等比缩小——显示缩放差异，不是配件契约差异。是否把预览改为按宽度适配（两角色同宽、莫宁需加高框体）待用户拍板。
