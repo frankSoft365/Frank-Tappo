@@ -278,13 +278,20 @@ async function positionPreviewAccessory(
     characterPreviewAccessory.setAttribute("hidden", "");
     return;
   }
-  const scaleX = PREVIEW.width / pack.manifest.canvas.width;
-  const scaleY = PREVIEW.height / pack.manifest.canvas.height;
-  const width = (entry.width * PREVIEW.width) / PREVIEW_REFERENCE;
+  // #character-preview letterboxes the canvas inside PREVIEW (object-fit: contain), so map
+  // mounts through the same contain-fit rect the browser renders; otherwise the accessory
+  // scales and anchors against a box the character never fills.
+  const { canvas } = pack.manifest;
+  const fit = Math.min(PREVIEW.width / canvas.width, PREVIEW.height / canvas.height);
+  const artWidth = canvas.width * fit;
+  const artHeight = canvas.height * fit;
+  const artX = PREVIEW.x + (PREVIEW.width - artWidth) / 2;
+  const artY = PREVIEW.y + (PREVIEW.height - artHeight) / 2;
+  const width = (entry.width * artWidth) / PREVIEW_REFERENCE;
   const height = width * (accessoryRatios.get(entry.id) ?? 1);
-  const anchorX = PREVIEW.x + mount.x * scaleX;
+  const anchorX = artX + mount.x * fit;
   const x = mount.align === "bottom-right" ? anchorX - width : anchorX;
-  const y = PREVIEW.y + mount.y * scaleY - height;
+  const y = artY + mount.y * fit - height;
   characterPreviewAccessory.setAttribute("href", entry.url);
   characterPreviewAccessory.setAttribute("x", String(x));
   characterPreviewAccessory.setAttribute("y", String(y));
