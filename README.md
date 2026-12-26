@@ -1,16 +1,32 @@
 # Frank Tappo
 
-跨平台的交互式桌宠：你在电脑上敲键盘、点鼠标或按手柄，桌面上的像素角色就跟着拍击回应，并累计总次数。当前内置「西格莉卡」与「莫宁」两个角色皮肤包，角色像素与动作火花全部来自皮肤包原画，切换立即生效并自动保存。
+一只跨平台的开源桌面宠物：你在电脑上敲键盘、点鼠标或按手柄，桌面上的像素角色就跟着拍手回应，并累计总次数。
 
-角色按三块互不影响的变化区域呈现：眨眼、左手拍击、右手拍击。拍击反馈参考《Bongo Cat》（Irox Games）：鼠标移动、拖动过程、滚轮和摇杆轴不触发；长按同一个键或鼠标按钮只计一次；每次输入立即拍一下，左右手交替，拍手节奏跟随输入快慢；手在计数板上的停留跟随真实按键按住时长（最短 50ms、上限 200ms），组合键、鼠标多键同包或键鼠同时按下的一拍只计一次。空闲时每 2.6–6.2 秒随机眨一次眼（闭合 280ms），与拍击互不等待。计数由原生侧累计，显示在图片下方的奶油色控制栏里；右侧汉堡按钮打开「更多」窗口（角色 / 设置）。桌宠透明无边框，可拖动（可在设置中禁用）、可等比缩放、可调透明度、可点击穿透，隐藏后仍继续计数。
+![Frank Tappo 桌宠截图](./docs/assets/pet-screenshot.jpg)
 
-![西格莉卡](./src/assets/skins/xigerika/default.png)
-![莫宁](./src/assets/skins/moning/default.png)
+## Get Started
 
-- 状态：**0.3.4**（2026-12-09）；新增侧面配件系统（相对锚点自动挂接）与首个配件包「小翼龙·冷凝」；更新检查改为「静默检查 + 点按钮才出结论」；Windows x64 与 macOS Apple Silicon 安装包均已发布 0.3.4
-- 目标平台：Windows 10/11、macOS 12+（Apple Silicon；Intel 未构建验证）
-- 仓库：[github.com/frankSoft365/Frank-Tappo](https://github.com/frankSoft365/Frank-Tappo)
-- 文档：[产品需求 PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)
+### 下载
+
+| 平台 | 安装包 |
+| --- | --- |
+| macOS 12+（Apple Silicon） | [FrankTappo-macos-arm64.dmg](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-macos-arm64.dmg) |
+| Windows 10/11 x64 | [FrankTappo-windows-x64-setup.exe](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-windows-x64-setup.exe) |
+
+链接固定指向最新版本（当前 0.3.4），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
+
+### 安装
+
+- **macOS**：打开 DMG，将应用拖进「应用程序」后启动。首次使用需在「系统设置 → 隐私与安全性 → 输入监控」中允许 Frank Tappo，然后从托盘退出并重新打开。当前为 Apple Development 签名、未公证，若被拦下先执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性。
+- **Windows**：运行安装包；SmartScreen 提示「未知发布者」时选择「更多信息 → 仍要运行」。首次启动需在 UAC 弹窗中同意创建登录计划任务（全窗口计数依赖它）。
+
+### 使用
+
+- 启动后桌宠出现在桌面右下角：敲键盘、点鼠标、按手柄，它都会拍手回应，角色下方的控制栏显示累计总次数。
+- 点控制栏的 ☰ 打开「更多」窗口：切换角色与配件、导入自己的角色包（ZIP）、调整大小（60%–150%）、透明度、点击穿透、隐藏快捷键（默认 F9）与开机自启。
+- 按住桌宠或控制栏可拖动；托盘菜单可切换「点击穿透」「隐藏桌宠 / 显示桌宠」、打开设置或退出。退出请用托盘「退出」，保证最后的计数保存。
+
+详细安装包与哈希见 [安装包与试用](#安装包与试用)，完整交互说明见 [交互与界面](#交互与界面)；其他文档：[PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)。
 
 ## 0.3.4 更新
 
@@ -121,6 +137,9 @@ Windows 自 0.2.3 起将宠物渲染在工作区大小的透明非激活覆盖�
 验收时分别在角色中心、边缘和控制栏按下拖动，快速来回移动并急停，检查拖动跟手、原地单击不跳位、松手后停在钳制边界内（右侧与底部可贴边）；再检查「更多」窗口在前台时仍可拖动。Windows 目标的类型检查与浏览器回归不能替代系统级拖动验收。
 
 ## 角色与皮肤包
+
+![西格莉卡](./src/assets/skins/xigerika/default.png)
+![莫宁](./src/assets/skins/moning/default.png)
 
 - 每个皮肤包 = `src/assets/skins/<id>/manifest.json` + 像素素材；两种契约格式并存：
   - **format 0（整帧）**：六张同画布 PNG，`手 ∈ {抬起, 左, 右} × 眼 ∈ {睁, 闭}` 六态直接切换。运行时仍支持该格式；0.3.0 起发布包只含 format 1 的 xigerika 与 moning。
