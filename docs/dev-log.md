@@ -647,3 +647,14 @@
 - 发现：v0.3.4 Release 已有 `Frank.Tappo_0.3.4_x64-setup.exe`（2,860,786 字节，SHA-256 `d08eed92526092573cffb4e622f2fea9b60663f90891b15acda3e06aacf088d8`）与 `.sig`（2026-12-10 05:27Z 上传），线上 `latest.json` 含 `windows-x86_64` 条目，且条目签名与上传的 `.sig` 逐字节一致——Windows 应用内更新通道已恢复（此前「更新失败」的根因是清单条目指向旧安装器）。
 - 站点（Qoder Sites）：先将 Windows 按钮切到 v0.3.4；随后按用户要求改为版本无关——移除「最新版本 x.y.z」版本行与按钮上的文件大小，两个按钮固定指向 `releases/latest/download/FrankTappo-macos-arm64.dmg` 与 `FrankTappo-windows-x64-setup.exe`。v0.3.4 Release 已补传这两个固定别名资产（内容即该版正式安装包），latest 链接实测 200 且文件名、内容正确。此后发版只需把两个固定别名文件上传到新 Release，站点不再随版本改动。
 - README 同步：状态行、0.3.4 更新节与 Windows 安装节改为 0.3.4（含哈希与在线更新说明）；在线清单与更新器资产继续用版本化文件名，不受下载页别名影响。
+
+## 2026-12-26
+
+### 0.3.5 准备：游乐场 + 计数板调整、版本号与 macOS 构建
+
+- 范围：按「仅游乐场 + 计数板 + 配件修复」拆分，提交 `8b20d99`（feat：游乐场标签页 + 桌宠计数板比例调整）；Agent 教学已从工作区剥离并备份在仓库外 `/Users/frank/myCodes/frank-tappo-paused-agent-20261226/`，可 apply 还原补丁。
+- 版本号：提交 `d933b5d`（bump 0.3.4 → 0.3.5），六处全部核对（`package.json`、`package-lock.json` 两处、`Cargo.toml`、`Cargo.lock` 的 `frank-tappo` 包块、`tauri.conf.json`、`src/settings.ts` 的 `FALLBACK_VERSION`）。工作区仅 `site/` untracked；未 push、未打 tag、未发 Release。
+- 校验：`npm run build` 通过；`cargo test --lib` 77 项通过（1 ignored）；CDP 探针验证游乐场切换/预览计数板尺寸、计数板长数字 1–15 位不溢出、首次 coach mark 与重看路径、中英文 i18n 全部通过；拆分后创作页恢复原「导入角色包」视图且无 agent 节点。
+- macOS 构建（带 `APPLE_SIGNING_IDENTITY` + `TAURI_SIGNING_PRIVATE_KEY`，`--bundles app dmg --ci`）：`Frank Tappo_0.3.5_aarch64.dmg` 5,515,525 B（SHA-256 `8142918ef51e28b690a2b70d306ac62cf7094093264cb71ecdd80d179b8efc41`），`Frank Tappo.app.tar.gz` 4,463,514 B（`f2f08788b0dc69647715cd40da8ea4aa712b33d06637d5b2fc5048330184fb77`）+ `.sig`。DMG `hdiutil verify` VALID；内嵌 app 版本 0.3.5、arm64、`codesign --verify --deep --strict` 通过（TeamIdentifier GML6M83HDT，hardened runtime）。
+- 交付状态：dev 链已关闭（无 `:1420` 监听、无 dev 进程）；未替换 `/Applications/Frank Tappo.app`（仍为 0.3.4），由用户手动用 DMG 升级。`src-tauri/target/release/latest.json` 仍是旧 0.3.4 清单，未重新生成。
+- Windows 交接：见 [windows-handoff-0.3.5.md](./windows-handoff-0.3.5.md)（版本六处核对、NSIS 构建命令、产物路径、双平台 latest.json 发布注意与禁止重复 bump）。
