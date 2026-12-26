@@ -251,8 +251,7 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
   align-items: center;
   justify-content: flex-end;
   box-sizing: border-box;
-  /* Vertical inset is 60% of the former implicit (72u board − 58u button) / 2 = 7u. */
-  padding: calc(4.2 * var(--pet-unit)) calc(18 * var(--pet-unit));
+  padding: calc(3.6 * var(--pet-unit)) calc(18 * var(--pet-unit));
   border: 0;
   border-radius: 9999px;
   background: #f7f2e8;
@@ -265,7 +264,7 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
   margin-left: calc(12 * var(--pet-unit));
   margin-right: calc(12 * var(--pet-unit));
   color: #8c5f44;
-  font-size: calc(var(--counter-font-size, 32) * var(--pet-unit));
+  font-size: calc(var(--counter-font-size, 34) * var(--pet-unit));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -279,8 +278,8 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  width: calc(58 * var(--pet-unit));
-  height: calc(58 * var(--pet-unit));
+  width: calc(56 * var(--pet-unit));
+  height: calc(56 * var(--pet-unit));
   padding: 0;
   border: 0;
   appearance: none;
@@ -292,8 +291,8 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
 }
 
 #settings-toggle svg {
-  width: calc(48 * var(--pet-unit));
-  height: calc(48 * var(--pet-unit));
+  width: calc(51 * var(--pet-unit));
+  height: calc(51 * var(--pet-unit));
   pointer-events: none;
 }
 

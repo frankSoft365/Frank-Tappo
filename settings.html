@@ -33,6 +33,30 @@
           </button>
           <button
             class="tab"
+            id="tab-playground"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="page-playground"
+            data-page="playground"
+            tabindex="-1"
+          >
+            <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M4 7h8M16 7h4M4 12h3M11 12h9M4 17h6M14 17h6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+              <circle cx="14" cy="7" r="2.1" fill="currentColor" />
+              <circle cx="9" cy="12" r="2.1" fill="currentColor" />
+              <circle cx="12" cy="17" r="2.1" fill="currentColor" />
+            </svg>
+            <span data-i18n="settings.tab.playground">游乐场</span>
+          </button>
+          <button
+            class="tab"
             id="tab-create"
             type="button"
             role="tab"
@@ -415,6 +439,211 @@
               >
                 配件列表暂无
               </p>
+            </div>
+          </section>
+
+          <section
+            class="page"
+            id="page-playground"
+            role="tabpanel"
+            aria-labelledby="tab-playground"
+            hidden
+          >
+            <header class="playground-heading">
+              <h1 class="playground-title" data-i18n="playground.title">游乐场</h1>
+              <button id="playground-guide" class="pg-guide" type="button">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M8 1.6l1.4 3.6 3.6 1.4-3.6 1.4L8 11.6 6.6 8 3 6.6l3.6-1.4L8 1.6Z"
+                    fill="currentColor"
+                  />
+                  <path
+                    d="M12.2 10.4l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4Z"
+                    fill="currentColor"
+                  />
+                </svg>
+                <span data-i18n="playground.guide">新手引导</span>
+              </button>
+            </header>
+
+            <div class="playground-layout">
+              <section class="card playground-preview-card">
+                <div class="pg-top">
+                  <div
+                    id="playground-pets"
+                    class="pg-pets"
+                    role="group"
+                    aria-label="选择桌宠"
+                    data-i18n-aria-label="playground.pets.label"
+                  ></div>
+                  <button id="playground-reset" class="pg-reset" type="button">
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path
+                        d="M13 8a5 5 0 1 1-1.46-3.54M13 2.8v2.6h-2.6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                    <span data-i18n="playground.reset">重置</span>
+                  </button>
+                </div>
+
+                <button
+                  id="playground-stage"
+                  class="pg-stage"
+                  type="button"
+                  aria-label="点击桌宠形象区域模拟一次按键"
+                  data-i18n-aria-label="playground.stage.label"
+                >
+                  <span id="pg-art" class="pg-art" aria-hidden="true">
+                    <img data-layer="body1" alt="" draggable="false" />
+                    <img data-layer="body2" alt="" draggable="false" />
+                    <img data-layer="body3" alt="" draggable="false" />
+                    <img data-layer="head1" alt="" draggable="false" />
+                    <img data-layer="head2" alt="" draggable="false" />
+                  </span>
+                  <span class="pg-counter" aria-hidden="true">
+                    <span id="pg-count" class="pg-counter-value">0</span>
+                    <span class="pg-counter-icon">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+                        <path d="M7.8 7.2h8.4" />
+                        <path d="M7.8 12h8.4" />
+                        <path d="M7.8 16.8h8.4" />
+                      </svg>
+                    </span>
+                  </span>
+                  <span id="pg-empty" class="pg-empty" data-i18n="playground.empty" hidden>
+                    没有可显示的图层
+                  </span>
+                </button>
+
+                <div class="pg-states">
+                  <div class="pg-state">
+                    <span class="pg-state-label" data-i18n="playground.state.eyes.label">眼睛状态</span>
+                    <span id="pg-eye-state" class="pg-state-value">睁眼</span>
+                  </div>
+                  <div class="pg-state">
+                    <span class="pg-state-label" data-i18n="playground.state.body.label">身体状态</span>
+                    <span id="pg-hand-state" class="pg-state-value">休息</span>
+                  </div>
+                </div>
+
+                <button id="playground-tap" class="pg-tap" type="button">
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <rect
+                      x="1.5"
+                      y="4"
+                      width="13"
+                      height="8"
+                      rx="2"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                    />
+                    <path
+                      d="M4.5 7h1M7.5 7h1M10.5 7h1M5.5 9.5h5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <span data-i18n="playground.tap">模拟一次按键</span>
+                </button>
+              </section>
+
+              <div class="playground-controls">
+                <section class="card pg-layers-card">
+                  <h2 data-i18n="playground.layers.title">图层</h2>
+                  <div class="pg-layers-head">
+                    <span data-i18n="playground.layers.col.layer">图层</span>
+                    <span class="pg-layers-head-z">
+                      <span data-i18n="playground.layers.col.z">z轴</span>
+                      <button
+                        id="pg-z-tip"
+                        class="pg-z-tip"
+                        type="button"
+                        aria-label="z轴说明"
+                        data-i18n-aria-label="playground.layers.zTip.label"
+                        aria-describedby="pg-z-tip-bubble"
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4" />
+                          <path d="M8 7.2v3.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                          <circle cx="8" cy="5" r="0.85" fill="currentColor" />
+                        </svg>
+                      </button>
+                      <span id="pg-z-tip-bubble" class="pg-z-tip-bubble" role="tooltip" data-i18n="playground.layers.zTip.text">
+                        z轴决定图层的覆盖顺序：数字越大，图层越靠上，会覆盖下面的图层。
+                      </span>
+                    </span>
+                    <span class="pg-layers-head-show" data-i18n="playground.layers.col.show">显示</span>
+                  </div>
+                  <div id="playground-layers" class="pg-layers"></div>
+                </section>
+
+                <section class="card pg-blink-card">
+                  <div class="pg-blink-head">
+                    <h2 data-i18n="playground.blink.title">眨眼节奏</h2>
+                    <button id="playground-blink-now" class="pg-blink-now" type="button">
+                      <span data-i18n="playground.blink.now">立即眨眼</span>
+                    </button>
+                  </div>
+                  <div class="pg-blink-row">
+                    <label
+                      class="pg-blink-label"
+                      for="playground-blink"
+                      data-i18n="playground.blink.interval"
+                    >
+                      眨眼间隔
+                    </label>
+                    <span id="playground-blink-value" class="size-value">1.5 秒</span>
+                  </div>
+                  <input
+                    id="playground-blink"
+                    class="range"
+                    type="range"
+                    min="0.2"
+                    max="3"
+                    step="0.1"
+                    value="1.5"
+                    aria-label="眨眼间隔"
+                    data-i18n-aria-label="playground.blink.interval"
+                  />
+                </section>
+              </div>
+            </div>
+
+            <div id="playground-coach" class="pg-coach" hidden>
+              <div class="pg-coach-block" data-coach-block="top" aria-hidden="true"></div>
+              <div class="pg-coach-block" data-coach-block="bottom" aria-hidden="true"></div>
+              <div class="pg-coach-block" data-coach-block="left" aria-hidden="true"></div>
+              <div class="pg-coach-block" data-coach-block="right" aria-hidden="true"></div>
+              <div id="pg-coach-spot" class="pg-coach-spot" aria-hidden="true"></div>
+              <div
+                id="pg-coach-bubble"
+                class="pg-coach-bubble"
+                role="dialog"
+                aria-labelledby="pg-coach-title"
+                aria-describedby="pg-coach-body"
+                data-side="right"
+              >
+                <div class="pg-coach-head">
+                  <h3 id="pg-coach-title"></h3>
+                  <span id="pg-coach-step" class="pg-coach-step" aria-hidden="true"></span>
+                </div>
+                <p id="pg-coach-body" class="pg-coach-body"></p>
+                <div class="pg-coach-actions">
+                  <button id="pg-coach-skip" class="pg-coach-skip" type="button">跳过</button>
+                  <div class="pg-coach-nav">
+                    <button id="pg-coach-back" class="pg-coach-back" type="button" hidden>上一步</button>
+                    <button id="pg-coach-next" class="pg-coach-next" type="button">下一步</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
 

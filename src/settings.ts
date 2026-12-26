@@ -8,6 +8,7 @@ import type { Update } from "@tauri-apps/plugin-updater";
 
 import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
+import { initPlayground } from "./playground";
 import { listAccessories, resolveMount } from "./accessories";
 import type { AccessoryEntry } from "./accessories";
 import { DEFAULT_SKIN_ID, ensureUserSkinsLoaded, listSkins, registerUserSkin } from "./skins";
@@ -61,7 +62,7 @@ type SettingsView = {
   toggle_shortcut: string;
 };
 
-type PageId = "general" | "characters" | "create";
+type PageId = "general" | "characters" | "create" | "playground";
 
 const inputs = Array.from(
   document.querySelectorAll<HTMLInputElement>('input[name="language"]'),
@@ -99,6 +100,7 @@ const pages: Record<PageId, HTMLElement> = {
   general: document.querySelector<HTMLElement>("#page-general")!,
   characters: document.querySelector<HTMLElement>("#page-characters")!,
   create: document.querySelector<HTMLElement>("#page-create")!,
+  playground: document.querySelector<HTMLElement>("#page-playground")!,
 };
 const draftSlot = document.querySelector<HTMLElement>("#draft-slot")!;
 const draftInput = document.querySelector<HTMLInputElement>("#draft-input")!;
@@ -218,6 +220,7 @@ function switchPage(page: PageId) {
   for (const [id, panel] of Object.entries(pages) as [PageId, HTMLElement][]) {
     panel.hidden = id !== page;
   }
+  playground.setActive(page === "playground");
 }
 
 function switchMenu(menu: string) {
@@ -535,6 +538,7 @@ async function installUpdate() {
 function render(view: SettingsView) {
   current = view;
   applyTranslations(document, view.resolved);
+  playground.refreshLanguage();
   document.title = translate(view.resolved, "settings.title");
   closeButton.setAttribute("aria-label", translate(view.resolved, "settings.close"));
   closeButton.title = translate(view.resolved, "settings.close");
@@ -1440,7 +1444,9 @@ async function init() {
   await listen<SettingsView>("settings:changed", (event) => render(event.payload));
   await listen<string>("settings:navigate", (event) => {
     const page = event.payload;
-    if (page === "general" || page === "characters" || page === "create") switchPage(page);
+    if (page === "general" || page === "characters" || page === "create" || page === "playground") {
+      switchPage(page);
+    }
   });
   void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
     if (!focused) return;
@@ -1448,4 +1454,7 @@ async function init() {
   });
 }
 
+const playground = initPlayground({
+  getLanguage: () => current.resolved,
+});
 void init();

@@ -49,7 +49,8 @@ let countFormatter = new Intl.NumberFormat(counterLanguage, { useGrouping: false
 function renderCount() {
   const text = countFormatter.format(total);
   counter.textContent = text;
-  counter.style.setProperty("--counter-font-size", String(Math.min(32, 400 / text.length)));
+  // 340 keeps 10+ digits (0.63em tabular advance) inside the 220u count box.
+  counter.style.setProperty("--counter-font-size", String(Math.min(34, 340 / text.length)));
   const label = `${translate(counterLanguage, "counter.total")}: ${text}`;
   counter.title = label;
   counter.setAttribute("aria-label", label);
