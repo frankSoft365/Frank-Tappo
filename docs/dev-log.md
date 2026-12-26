@@ -658,3 +658,12 @@
 - macOS 构建（带 `APPLE_SIGNING_IDENTITY` + `TAURI_SIGNING_PRIVATE_KEY`，`--bundles app dmg --ci`）：`Frank Tappo_0.3.5_aarch64.dmg` 5,515,525 B（SHA-256 `8142918ef51e28b690a2b70d306ac62cf7094093264cb71ecdd80d179b8efc41`），`Frank Tappo.app.tar.gz` 4,463,514 B（`f2f08788b0dc69647715cd40da8ea4aa712b33d06637d5b2fc5048330184fb77`）+ `.sig`。DMG `hdiutil verify` VALID；内嵌 app 版本 0.3.5、arm64、`codesign --verify --deep --strict` 通过（TeamIdentifier GML6M83HDT，hardened runtime）。
 - 交付状态：dev 链已关闭（无 `:1420` 监听、无 dev 进程）；未替换 `/Applications/Frank Tappo.app`（仍为 0.3.4），由用户手动用 DMG 升级。`src-tauri/target/release/latest.json` 仍是旧 0.3.4 清单，未重新生成。
 - Windows 交接：见 [windows-handoff-0.3.5.md](./windows-handoff-0.3.5.md)（版本六处核对、NSIS 构建命令、产物路径、双平台 latest.json 发布注意与禁止重复 bump）。
+
+### 0.3.5 已发布（双平台）
+
+- Windows 产物：由 Windows 侧构建并通过 Qoder 会话附件送达，`Frank.Tappo_0.3.5_x64-setup.exe` 2,869,617 B（SHA-256 `dfcf0b76421d11e20ec0fbfc07db00d05e19910b928ed1bd2b70612472fc3ffb`）+ `.sig` 440 B（`159934bbe1b7fa32185fbe47d07cb5d110c8b7b519d53e8a6c2db1d4cc4c475e`）；本机核对大小与 SHA-256 一致，Windows 侧已用内嵌公钥验证签名配对（key id `ae75c3cbb4a65169`）。Windows 侧临时传输 HTTP 服务已停止并清理，未触碰已安装的 0.3.4。
+- 清单合并：在 Mac 上按点号资产名整理发布资产并生成 `latest.json`（1,297 B，SHA-256 `72f5bfc3d7f49425af99355dc241766a45a0e397151699cdcb0c09152c4aa4ba`），顶层 `version = "0.3.5"`；`darwin-aarch64` 指向 `Frank.Tappo_0.3.5_aarch64.app.tar.gz`、`windows-x86_64` 指向 `Frank.Tappo_0.3.5_x64-setup.exe`，两条签名与各自上传 `.sig` 一致，trusted comment 均为 `version:0.3.5`。
+- 发布：创建草稿 Release 并上传 8 个资产（macOS dmg / app.tar.gz / .sig、Windows exe / .sig、`latest.json`、固定别名 `FrankTappo-macos-arm64.dmg` 与 `FrankTappo-windows-x64-setup.exe`），核对 GitHub 返回的 SHA-256 后发布为 Latest；Release `v0.3.5`：<https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.5>，tag `v0.3.5` 指向版本提交 `d933b5d`。
+- 线上验证：`releases/latest/download/latest.json` 与本地逐字节一致（1,297 B）；全部 8 个资产下载复核 SHA-256 通过；固定别名 latest 链接均 HTTP 200 且内容为 0.3.5 对应安装包。`site/` 保持未跟踪未改动；发布时未替换 `/Applications/Frank Tappo.app`（仍为 0.3.4），不代用户升级。
+- README 同步：当前版本、0.3.5 更新节、双平台安装包与哈希、升级说明、已知限制及目录结构。
+- 待验证：实机走通 0.3.4 → 0.3.5 应用内在线更新（设置页检查更新 → 立即更新 → 自动重启），macOS 与 Windows 各自验证。

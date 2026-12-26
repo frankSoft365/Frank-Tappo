@@ -13,7 +13,7 @@
 | macOS 12+（Apple Silicon） | [FrankTappo-macos-arm64.dmg](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-macos-arm64.dmg) |
 | Windows 10/11 x64 | [FrankTappo-windows-x64-setup.exe](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-windows-x64-setup.exe) |
 
-链接固定指向最新版本（当前 0.3.4），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
+链接固定指向最新版本（当前 0.3.5），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
 
 ### 安装
 
@@ -27,6 +27,14 @@
 - 按住桌宠或控制栏可拖动；托盘菜单可切换「点击穿透」「隐藏桌宠 / 显示桌宠」、打开设置或退出。退出请用托盘「退出」，保证最后的计数保存。
 
 详细安装包与哈希见 [安装包与试用](#安装包与试用)，完整交互说明见 [交互与界面](#交互与界面)；其他文档：[PRD](./PRD.md) · [皮肤包契约](./docs/skin-manifest.md) · [设计稿规范](./docs/design-draft-spec.md) · [开发日志](./docs/dev-log.md)。
+
+## 0.3.5 更新
+
+- 新增「游乐场」标签页：内置西格丽卡与莫宁预览，可开关角色图层、调整 z 轴层级（0–99，带含义提示）与眨眼节奏（0.2–3.0 秒，默认 1.5 秒，可让角色立刻眨眼），并分别查看眼睛状态与身体状态。首次进入自动弹出新手引导，之后可点大标题旁的「新手引导」重看；支持中英文与窄窗布局。
+- 桌宠计数板比例调整：缩小上下留白，放大数字与「更多」按钮图标；长数字按位数自适应，保持在计数框内不溢出。游乐场预览计数板同步调整。
+- 修复：设置页角色预览中的配件锚点在角色画布存在留白时发生偏移。
+- macOS 安装包：`Frank.Tappo_0.3.5_aarch64.dmg`（5,515,525 字节，SHA-256 `8142918ef51e28b690a2b70d306ac62cf7094093264cb71ecdd80d179b8efc41`）；应用内更新包 `Frank.Tappo_0.3.5_aarch64.app.tar.gz`（4,463,514 字节，SHA-256 `f2f08788b0dc69647715cd40da8ea4aa712b33d06637d5b2fc5048330184fb77`）。
+- Windows 安装包：`Frank.Tappo_0.3.5_x64-setup.exe`（NSIS，2,869,617 字节，SHA-256 `dfcf0b76421d11e20ec0fbfc07db00d05e19910b928ed1bd2b70612472fc3ffb`）。0.3.3、0.3.4 用户可直接在设置页应用内更新到本版。
 
 ## 0.3.4 更新
 
@@ -97,9 +105,9 @@
 
 ### Apple Silicon Mac
 
-- 安装包（0.3.4）：`Frank.Tappo_0.3.4_aarch64.dmg`（5,508,625 字节，SHA-256 `b90f3b3e9d526a848a70bdbfb32926b5293cd448991bca18362908c5df9c61dd`），仅适用于 M 系列芯片 Mac。
-- GitHub Release：[v0.3.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.4)（GitHub 展示资产名时会把空格规范成点号）。
-- 从 0.3.2 及更早升级：那一代没有更新插件，需手动安装一次 0.3.3 或更新版本；之后设置页「检查更新」即可在线升级。0.3.3 用户可直接在设置页在线更新到 0.3.4。
+- 安装包（0.3.5）：`Frank.Tappo_0.3.5_aarch64.dmg`（5,515,525 字节，SHA-256 `8142918ef51e28b690a2b70d306ac62cf7094093264cb71ecdd80d179b8efc41`），仅适用于 M 系列芯片 Mac。
+- GitHub Release：[v0.3.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.5)（GitHub 展示资产名时会把空格规范成点号）。
+- 从 0.3.2 及更早升级：那一代没有更新插件，需手动安装一次 0.3.3 或更新版本；之后设置页「检查更新」即可在线升级。0.3.3、0.3.4 用户可直接在设置页在线更新到 0.3.5。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
@@ -107,7 +115,7 @@
 
 ### Windows 10/11 x64
 
-- 安装包（0.3.4）：`Frank.Tappo_0.3.4_x64-setup.exe`（NSIS，2,860,786 字节，SHA-256 `d08eed92526092573cffb4e622f2fea9b60663f90891b15acda3e06aacf088d8`），从 [Release v0.3.4](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.4) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.3.4。从 0.3.2 及更早升级需要手动安装一次 0.3.3 或 0.3.4，此后可在设置页在线更新。
+- 安装包（0.3.5）：`Frank.Tappo_0.3.5_x64-setup.exe`（NSIS，2,869,617 字节，SHA-256 `dfcf0b76421d11e20ec0fbfc07db00d05e19910b928ed1bd2b70612472fc3ffb`），从 [Release v0.3.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.5) 下载；GitHub 展示资产名时会把空格规范成点号。0.2.5 带「隐藏→显示往返后应用无响应」的回归，请直接跳过它装 0.3.5。从 0.3.2 及更早升级需要手动安装一次 0.3.3 或更新版本，此后可在设置页在线更新；0.3.3、0.3.4 用户可直接在设置页在线更新到 0.3.5。
 - 未配置分发签名，安装或启动时 SmartScreen 可能提示「未知发布者」，确认来源可信后选择「仍要运行」；不要关闭系统防护。
 - 缺少 WebView2 时安装程序会联网安装运行时；应用不需要账号或远端服务。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘「退出」，保证最后的计数保存。
@@ -211,6 +219,7 @@ macOS 开发注意事项：
 src/main.ts                拍击 / 眨眼 / 计数显示 / 拖动时序
 src/skins.ts               皮肤包加载、切换与显示参数装配
 src/settings.ts            「更多」窗口逻辑（角色页 / 设置页 / 弹窗）
+src/playground.ts          游乐场标签页预览、图层 / 眨眼 / 新手引导
 src/i18n.ts                中英文案字典与本地化应用
 src/styles.css             桌宠与控制栏样式
 index.html                 桌宠窗口
@@ -234,7 +243,7 @@ PRD.md                     产品需求文档
 - Windows 全窗口计数依赖登录计划任务静默提权：首次启动需在一次 UAC 中授权创建该任务，之后每次启动自动以管理员权限静默接管；计划任务对当前用户可见、可随时删除。取消授权则本次以普通权限运行（管理员权限窗口里的点击不计），下次启动自动重试。升级或移动安装位置后需重启一次应用以重建任务。
 - Windows 隐藏桌宠后，窗口仍出现在任务栏与 Alt+Tab 列表（缩略图为空白）：这是为保留任务栏图标而做的取舍。
 - 皮肤包 license TODO：xigerika 包剩 1 条 license fail（原画来源与再分发权限待确认），等素材归位与 manifest 三条口径拍板。
-- 应用内更新自 0.3.3 起提供；macOS 的 0.3.3 → 0.3.4 在线更新闭环已于 2026-12-09 真机验证通过（设置页检查 → 一键更新 → 自动重启为 0.3.4）。Windows 0.3.4 已构建并补录 manifest（2026-12-10）：latest.json 现同时包含 darwin-aarch64 与 windows-x86_64 条目，Windows 0.3.3 可在设置页手动更新到 0.3.4。
+- 应用内更新自 0.3.3 起提供；macOS 的 0.3.3 → 0.3.4 在线更新闭环已于 2026-12-09 真机验证通过（设置页检查 → 一键更新 → 自动重启为 0.3.4）。0.3.5 的 `latest.json` 已同时包含 `darwin-aarch64` 与 `windows-x86_64` 条目，0.3.4 用户可在设置页手动更新到 0.3.5；0.3.4 → 0.3.5 的实机在线更新验证待做。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
 ## 隐私约定（不可妥协）
