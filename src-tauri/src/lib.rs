@@ -20,7 +20,10 @@ use tauri::{
     PhysicalRect, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, ShortcutState};
-use user_skins::{create_user_skin, inspect_user_skin_package, list_user_skins};
+use user_skins::{
+    create_user_skin, delete_user_skin_dir, inspect_user_skin_package, list_user_skins,
+    read_dropped_package, rename_user_skin,
+};
 
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -1057,6 +1060,26 @@ fn set_skin(app: AppHandle, skin: String) -> Result<settings::SettingsView, Stri
 }
 
 #[tauri::command]
+fn delete_user_skin(app: AppHandle, id: String) -> Result<settings::SettingsView, String> {
+    delete_user_skin_dir(&app, &id)?;
+    let state = app.state::<SettingsState>();
+    let mut guard = state.0.lock().unwrap();
+    let was_active = guard.skin == id;
+    if was_active {
+        guard.skin = settings::DEFAULT_SKIN.to_string();
+        settings::save(&app, &guard)?;
+    }
+    let view = settings::view(&guard);
+    drop(guard);
+
+    let _ = app.emit("user-skins:changed", ());
+    if was_active {
+        let _ = app.emit("settings:changed", view.clone());
+    }
+    Ok(view)
+}
+
+#[tauri::command]
 fn set_accessory(app: AppHandle, accessory: String) -> Result<settings::SettingsView, String> {
     let state = app.state::<SettingsState>();
     let mut guard = state.0.lock().unwrap();
@@ -1653,6 +1676,20 @@ fn open_latest_release() -> Result<(), String> {
     open_external_url("https://github.com/frankSoft365/Frank-Tappo/releases/latest")
 }
 
+const ALLOWED_WEB_LINKS: [&str; 3] = [
+    "https://www.aseprite.org/buy/",
+    "https://github.com/aseprite/aseprite/releases",
+    "https://github.com/aseprite/aseprite/blob/main/INSTALL.md",
+];
+
+#[tauri::command]
+fn open_web_link(url: String) -> Result<(), String> {
+    if !ALLOWED_WEB_LINKS.contains(&url.as_str()) {
+        return Err(format!("unsupported link: {url}"));
+    }
+    open_external_url(&url)
+}
+
 fn open_external_url(url: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = std::process::Command::new("open");
@@ -2051,7 +2088,10 @@ pub fn run() {
             get_windows_pet_canvas,
             create_user_skin,
             inspect_user_skin_package,
+            read_dropped_package,
             list_user_skins,
+            rename_user_skin,
+            delete_user_skin,
             set_language,
             set_skin,
             set_accessory,
@@ -2076,6 +2116,7 @@ pub fn run() {
             reveal_log_file,
             open_author_email,
             open_latest_release,
+            open_web_link,
             quit_app
         ])
         .build(tauri::generate_context!())

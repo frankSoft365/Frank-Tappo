@@ -126,6 +126,7 @@ export function initPlayground(options: PlaygroundOptions): PlaygroundController
   const zTip = document.querySelector<HTMLButtonElement>("#pg-z-tip")!;
   const zTipBubble = document.querySelector<HTMLElement>("#pg-z-tip-bubble")!;
   const windowClose = document.querySelector<HTMLElement>(".window-close");
+  const pagesRoot = document.querySelector<HTMLElement>(".pages");
   const coachRoot = document.querySelector<HTMLElement>("#playground-coach")!;
   const coachSpot = document.querySelector<HTMLElement>("#pg-coach-spot")!;
   const coachBubble = document.querySelector<HTMLElement>("#pg-coach-bubble")!;
@@ -527,6 +528,7 @@ export function initPlayground(options: PlaygroundOptions): PlaygroundController
       window.cancelAnimationFrame(coachInstantFrame);
       coachInstantFrame = undefined;
     }
+    pagesRoot?.classList.add("is-coach-locked");
     coachRoot.classList.add("is-instant");
     coachRoot.hidden = false;
     renderCoach();
@@ -541,6 +543,7 @@ export function initPlayground(options: PlaygroundOptions): PlaygroundController
   function stopCoach(markSeen: boolean) {
     if (!coachOpen) return;
     coachOpen = false;
+    pagesRoot?.classList.remove("is-coach-locked");
     if (coachInstantFrame !== undefined) {
       window.cancelAnimationFrame(coachInstantFrame);
       coachInstantFrame = undefined;

@@ -5,7 +5,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
 import { initAccessories, equipAccessory } from "./accessories";
-import { applySkin, DEFAULT_SKIN_ID } from "./skins";
+import { applySkin, DEFAULT_SKIN_ID, ensureUserSkinsLoaded } from "./skins";
 
 const isTauri = "__TAURI_INTERNALS__" in window;
 if (import.meta.env.DEV) {
@@ -615,6 +615,9 @@ if (isTauri) {
   });
 
   listen<SettingsView>("settings:changed", (event) => applySettingsView(event.payload));
+  listen("user-skins:changed", () => {
+    void ensureUserSkinsLoaded(true);
+  });
   listen<number>("pet:opacity", (event) => setPetOpacity(event.payload));
 
   void refreshSettings();

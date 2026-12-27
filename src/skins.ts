@@ -45,6 +45,7 @@ export type SkinManifest = {
 export type SkinPack = {
   id: string;
   manifest: SkinManifest;
+  origin: "builtin" | "user";
   mode: "frames" | "layers";
   frames: Partial<Record<FrameKey, string>>;
   layers: Partial<Record<LayerName, string>>;
@@ -109,6 +110,7 @@ function buildPack(dir: string, manifest: SkinManifest): SkinPack | null {
     return {
       id: manifest.id,
       manifest,
+      origin: "builtin",
       mode: "layers",
       frames: {},
       layers,
@@ -131,6 +133,7 @@ function buildPack(dir: string, manifest: SkinManifest): SkinPack | null {
     return {
       id: manifest.id,
       manifest,
+      origin: "builtin",
       mode: "frames",
       frames,
       layers: {},
@@ -143,11 +146,15 @@ function buildPack(dir: string, manifest: SkinManifest): SkinPack | null {
   return null;
 }
 
+const builtinPacks = new Map<string, SkinPack>();
 const packs = new Map<string, SkinPack>();
 for (const [path, manifest] of Object.entries(manifestModules)) {
   const [dir] = path.split("/").slice(-2);
   const pack = buildPack(dir, manifest);
-  if (pack) packs.set(pack.id, pack);
+  if (pack) {
+    builtinPacks.set(pack.id, pack);
+    packs.set(pack.id, pack);
+  }
 }
 
 export function listSkins(): SkinPack[] {
@@ -197,6 +204,7 @@ export function registerUserSkin(payload: UserSkinPayload): SkinPack | null {
   const pack: SkinPack = {
     id: manifest.id,
     manifest,
+    origin: "user",
     mode: "layers",
     frames: {},
     layers,
@@ -205,6 +213,19 @@ export function registerUserSkin(payload: UserSkinPayload): SkinPack | null {
   };
   packs.set(pack.id, pack);
   return pack;
+}
+
+export function unregisterUserSkin(id: string): void {
+  const pack = packs.get(id);
+  if (!pack || pack.origin !== "user") return;
+  const urls = userSkinUrls.get(id);
+  if (urls) {
+    for (const url of urls) URL.revokeObjectURL(url);
+    userSkinUrls.delete(id);
+  }
+  const builtin = builtinPacks.get(id);
+  if (builtin) packs.set(id, builtin);
+  else packs.delete(id);
 }
 
 let userSkinsLoaded = false;
@@ -217,6 +238,14 @@ export function ensureUserSkinsLoaded(force = false): Promise<void> {
   if (userSkinsLoaded && !force) return Promise.resolve();
   userSkinsPromise ??= invoke<UserSkinPayload[]>("list_user_skins")
     .then((list) => {
+      const keep = new Set(
+        list
+          .map((payload) => payload.manifest?.id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      );
+      for (const id of [...userSkinUrls.keys()]) {
+        if (!keep.has(id)) unregisterUserSkin(id);
+      }
       for (const payload of list) registerUserSkin(payload);
       userSkinsLoaded = true;
     })

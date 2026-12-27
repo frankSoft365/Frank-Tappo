@@ -138,6 +138,56 @@ pub fn inspect_user_skin_package(package: String) -> Result<PackageInspection, S
     Ok(PackageInspection { present, missing })
 }
 
+#[derive(Serialize)]
+pub struct DroppedPackage {
+    pub name: String,
+    pub size: u64,
+    pub package: String,
+}
+
+fn read_dropped_package_file(path: &Path) -> Result<DroppedPackage, String> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| "not_zip".to_string())?;
+    let is_zip = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+    if !is_zip {
+        return Err("not_zip".into());
+    }
+    let metadata = fs::metadata(path).map_err(|_| "not_zip".to_string())?;
+    if !metadata.is_file() {
+        return Err("not_zip".into());
+    }
+    if metadata.len() > MAX_PACKAGE_BYTES as u64 {
+        return Err("too_large_package".into());
+    }
+    let file = fs::File::open(path).map_err(|_| "read_failed".to_string())?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_PACKAGE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "read_failed".to_string())?;
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        return Err("too_large_package".into());
+    }
+    Ok(DroppedPackage {
+        name,
+        size: bytes.len() as u64,
+        package: BASE64.encode(bytes),
+    })
+}
+
+/// 桌面拖入给的是文件路径而不是浏览器 File；读成 base64 后复用选包校验与创建流程。
+#[tauri::command]
+pub async fn read_dropped_package(path: String) -> Result<DroppedPackage, String> {
+    tauri::async_runtime::spawn_blocking(move || read_dropped_package_file(Path::new(&path)))
+        .await
+        .map_err(|_| "read_failed".to_string())?
+}
+
 struct LayerImage {
     w: u32,
     h: u32,
@@ -399,41 +449,37 @@ fn create_in(root: &Path, name: &str, drafts: Vec<DraftInput>) -> Result<UserSki
     })
 }
 
+fn load_skin_dir(dir: &Path) -> Option<UserSkin> {
+    let text = fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let manifest = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let layers = manifest.get("layers").and_then(|value| value.as_object())?;
+    let mut images = HashMap::new();
+    for (layer, file) in layers {
+        let Some(file) = file.as_str() else { continue };
+        if file.contains('/') || file.contains('\\') {
+            continue;
+        }
+        let Ok(bytes) = fs::read(dir.join(file)) else {
+            continue;
+        };
+        images.insert(layer.clone(), BASE64.encode(bytes));
+    }
+    if images.is_empty() {
+        return None;
+    }
+    Some(UserSkin { manifest, images })
+}
+
 fn list_in(root: &Path) -> Vec<UserSkin> {
     let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
     };
-    let mut skins: Vec<UserSkin> = Vec::new();
-    for entry in entries.filter_map(|entry| entry.ok()) {
-        let dir = entry.path();
-        if !dir.is_dir() {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(dir.join("manifest.json")) else {
-            continue;
-        };
-        let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text) else {
-            continue;
-        };
-        let Some(layers) = manifest.get("layers").and_then(|value| value.as_object()) else {
-            continue;
-        };
-        let mut images = HashMap::new();
-        for (layer, file) in layers {
-            let Some(file) = file.as_str() else { continue };
-            if file.contains('/') || file.contains('\\') {
-                continue;
-            }
-            let Ok(bytes) = fs::read(dir.join(file)) else {
-                continue;
-            };
-            images.insert(layer.clone(), BASE64.encode(bytes));
-        }
-        if images.is_empty() {
-            continue;
-        }
-        skins.push(UserSkin { manifest, images });
-    }
+    let mut skins: Vec<UserSkin> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|dir| dir.is_dir())
+        .filter_map(|dir| load_skin_dir(&dir))
+        .collect();
     skins.sort_by(|a, b| {
         let id = |skin: &UserSkin| {
             skin.manifest
@@ -445,6 +491,56 @@ fn list_in(root: &Path) -> Vec<UserSkin> {
         id(a).cmp(&id(b))
     });
     skins
+}
+
+fn valid_skin_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && id.chars().all(|c| c != '/' && c != '\\' && c != '\0')
+        && Path::new(id).file_name().and_then(|name| name.to_str()) == Some(id)
+}
+
+fn rename_in(root: &Path, id: &str, name: &str) -> Result<UserSkin, String> {
+    if !valid_skin_id(id) {
+        return Err("not_found".into());
+    }
+    let name = name.trim();
+    let name_chars = name.chars().count();
+    if name_chars == 0 || name_chars > NAME_MAX_CHARS {
+        return Err("invalid_name".into());
+    }
+    let dir = root.join(id);
+    if !dir.is_dir() {
+        return Err("not_found".into());
+    }
+    let manifest_path = dir.join("manifest.json");
+    let text = fs::read_to_string(&manifest_path).map_err(|_| "not_found".to_string())?;
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "not_found".to_string())?;
+    let object = manifest
+        .as_object_mut()
+        .ok_or_else(|| "not_found".to_string())?;
+    object.insert(
+        "name".into(),
+        serde_json::json!({ "zh": name, "en": name }),
+    );
+    let updated =
+        serde_json::to_string_pretty(&manifest).map_err(|error| format!("io:{error}"))?;
+    fs::write(&manifest_path, updated).map_err(|error| format!("io:{error}"))?;
+    load_skin_dir(&dir).ok_or_else(|| "not_found".into())
+}
+
+fn delete_in(root: &Path, id: &str) -> Result<(), String> {
+    if !valid_skin_id(id) {
+        return Err("not_found".into());
+    }
+    let dir = root.join(id);
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() => {}
+        _ => return Err("not_found".into()),
+    }
+    fs::remove_dir_all(&dir).map_err(|_| "delete_failed".to_string())
 }
 
 #[tauri::command]
@@ -461,6 +557,15 @@ pub fn list_user_skins(app: AppHandle) -> Vec<UserSkin> {
     skins_root(&app)
         .map(|root| list_in(&root))
         .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn rename_user_skin(app: AppHandle, id: String, name: String) -> Result<UserSkin, String> {
+    rename_in(&skins_root(&app)?, &id, &name)
+}
+
+pub fn delete_user_skin_dir(app: &AppHandle, id: &str) -> Result<(), String> {
+    delete_in(&skins_root(app)?, id)
 }
 
 #[cfg(test)]
@@ -565,6 +670,40 @@ mod tests {
         assert_eq!(skin.manifest["canvas"]["width"], 8);
         assert_eq!(skin.manifest["display"]["drop"], 2);
         assert_eq!(list_in(&root)[0].images.len(), 6);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_dropped_zip_paths_only() {
+        let root = temp_root("dropped");
+        let package = package_from(&fixture_package_entries());
+        let raw = BASE64.decode(&package).unwrap();
+        let zip_path = root.join("My Hero.ZIP");
+        fs::write(&zip_path, &raw).unwrap();
+
+        let dropped = read_dropped_package_file(&zip_path).unwrap();
+        assert_eq!(dropped.name, "My Hero.ZIP");
+        assert_eq!(dropped.size, raw.len() as u64);
+        assert_eq!(dropped.package, package);
+
+        let text_path = root.join("notes.txt");
+        fs::write(&text_path, b"not a zip").unwrap();
+        assert!(read_dropped_package_file(&text_path).is_err_and(|e| e == "not_zip"));
+
+        let dir_path = root.join("folder.zip");
+        fs::create_dir_all(&dir_path).unwrap();
+        assert!(read_dropped_package_file(&dir_path).is_err_and(|e| e == "not_zip"));
+
+        let missing = root.join("missing.zip");
+        assert!(read_dropped_package_file(&missing).is_err_and(|e| e == "not_zip"));
+
+        let large = root.join("large.zip");
+        let file = fs::File::create(&large).unwrap();
+        file.set_len(MAX_PACKAGE_BYTES as u64 + 1).unwrap();
+        assert!(
+            read_dropped_package_file(&large).is_err_and(|e| e == "too_large_package")
+        );
+
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -688,6 +827,36 @@ mod tests {
         let skin = create_in(&root, "初雪", fixture_drafts()).unwrap();
         assert_eq!(skin.manifest["id"], "user");
         assert_eq!(skin.manifest["name"]["zh"], "初雪");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn renames_and_deletes_managed_skins() {
+        let root = temp_root("manage");
+        let created = create_in(&root, "Original", fixture_drafts()).unwrap();
+        let id = created.manifest["id"].as_str().unwrap().to_string();
+
+        let renamed = rename_in(&root, &id, "  新名字  ").unwrap();
+        assert_eq!(renamed.manifest["id"], id);
+        assert_eq!(renamed.manifest["name"]["zh"], "新名字");
+        assert_eq!(renamed.manifest["name"]["en"], "新名字");
+        assert_eq!(renamed.images.len(), 6);
+        assert_eq!(list_in(&root)[0].manifest["name"]["zh"], "新名字");
+
+        assert!(rename_in(&root, &id, "").is_err_and(|e| e == "invalid_name"));
+        assert!(
+            rename_in(&root, &id, &"长".repeat(NAME_MAX_CHARS + 1))
+                .is_err_and(|e| e == "invalid_name")
+        );
+        assert!(rename_in(&root, "../outside", "X").is_err_and(|e| e == "not_found"));
+        assert!(rename_in(&root, "missing", "X").is_err_and(|e| e == "not_found"));
+        assert_eq!(list_in(&root)[0].manifest["name"]["zh"], "新名字");
+
+        delete_in(&root, &id).unwrap();
+        assert!(list_in(&root).is_empty());
+        assert!(!root.join(&id).exists());
+        assert!(delete_in(&root, &id).is_err_and(|e| e == "not_found"));
+        assert!(delete_in(&root, "../outside").is_err_and(|e| e == "not_found"));
         let _ = fs::remove_dir_all(&root);
     }
 

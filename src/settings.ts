@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -9,9 +10,16 @@ import type { Update } from "@tauri-apps/plugin-updater";
 import { applyTranslations, resolveLanguage, translate } from "./i18n";
 import type { Language, LanguageSetting } from "./i18n";
 import { initPlayground } from "./playground";
+import { initCreateGuide } from "./create-guide";
 import { listAccessories, resolveMount } from "./accessories";
 import type { AccessoryEntry } from "./accessories";
-import { DEFAULT_SKIN_ID, ensureUserSkinsLoaded, listSkins, registerUserSkin } from "./skins";
+import {
+  DEFAULT_SKIN_ID,
+  ensureUserSkinsLoaded,
+  listSkins,
+  registerUserSkin,
+  unregisterUserSkin,
+} from "./skins";
 import type { SkinPack, UserSkinPayload } from "./skins";
 import previewDiscUrl from "./assets/ui/preview-disc.png";
 import previewMaskUrl from "./assets/ui/preview-disc-inner.png";
@@ -102,6 +110,7 @@ const pages: Record<PageId, HTMLElement> = {
   create: document.querySelector<HTMLElement>("#page-create")!,
   playground: document.querySelector<HTMLElement>("#page-playground")!,
 };
+const createImportPanel = document.querySelector<HTMLElement>("#create-import-panel")!;
 const draftSlot = document.querySelector<HTMLElement>("#draft-slot")!;
 const draftInput = document.querySelector<HTMLInputElement>("#draft-input")!;
 const draftHint = document.querySelector<HTMLElement>("#draft-hint")!;
@@ -109,7 +118,7 @@ const draftFileLabel = document.querySelector<HTMLElement>("#draft-file")!;
 const draftNameInput = document.querySelector<HTMLInputElement>("#draft-name")!;
 const createButton = document.querySelector<HTMLButtonElement>("#create-character")!;
 const createStatus = document.querySelector<HTMLElement>("#create-status")!;
-let draftFile: File | null = null;
+let draftLoadedName = "";
 let draftPackage = "";
 let draftAutoName = "";
 let draftLoadToken = 0;
@@ -117,6 +126,23 @@ let creatingSkin = false;
 const characterList = document.querySelector<HTMLElement>("#character-list")!;
 const accessoryList = document.querySelector<HTMLElement>("#accessory-list")!;
 const accessoriesEmpty = document.querySelector<HTMLElement>("#accessories-empty")!;
+const importedList = document.querySelector<HTMLElement>("#imported-character-list")!;
+const importedEmpty = document.querySelector<HTMLElement>("#imported-empty")!;
+const manageImportButton = document.querySelector<HTMLButtonElement>("#manage-import")!;
+const manageEmptyImportButton = document.querySelector<HTMLButtonElement>("#manage-empty-import")!;
+const renameModal = document.querySelector<HTMLDivElement>("#rename-modal")!;
+const renameClose = document.querySelector<HTMLButtonElement>("#rename-close")!;
+const renamePanel = renameModal.querySelector<HTMLDivElement>(".modal-panel")!;
+const renameInput = document.querySelector<HTMLInputElement>("#rename-input")!;
+const renameError = document.querySelector<HTMLElement>("#rename-error")!;
+const renameCancel = document.querySelector<HTMLButtonElement>("#rename-cancel")!;
+const renameConfirm = document.querySelector<HTMLButtonElement>("#rename-confirm")!;
+const deleteModal = document.querySelector<HTMLDivElement>("#delete-modal")!;
+const deleteClose = document.querySelector<HTMLButtonElement>("#delete-close")!;
+const deletePanel = deleteModal.querySelector<HTMLDivElement>(".modal-panel")!;
+const deleteLead = document.querySelector<HTMLElement>("#delete-lead")!;
+const deleteCancel = document.querySelector<HTMLButtonElement>("#delete-cancel")!;
+const deleteConfirm = document.querySelector<HTMLButtonElement>("#delete-confirm")!;
 const characterPreview = document.querySelector<HTMLImageElement>("#character-preview")!;
 const characterPreviewAccessory = document.querySelector<SVGImageElement>(
   "#character-preview-accessory",
@@ -132,6 +158,7 @@ const menuItems = Array.from(document.querySelectorAll<HTMLButtonElement>(".menu
 const menuPages: Record<string, HTMLElement> = {
   characters: document.querySelector<HTMLElement>("#menu-page-characters")!,
   accessories: document.querySelector<HTMLElement>("#menu-page-accessories")!,
+  manage: document.querySelector<HTMLElement>("#menu-page-manage")!,
 };
 
 let current: SettingsView = {
@@ -347,6 +374,7 @@ function renderCharacters() {
       return button;
     }),
   );
+  renderImportedCharacters();
   renderPreviewAccessory();
 }
 
@@ -363,6 +391,201 @@ async function chooseSkin(skin: string) {
     console.warn("failed to set skin", error);
     renderCharacters();
   }
+}
+
+let renamingSkinId: string | null = null;
+let deletingSkinId: string | null = null;
+let renameInFlight = false;
+let deleteInFlight = false;
+
+function skinById(id: string) {
+  return listSkins().find((pack) => pack.id === id);
+}
+
+function manageErrorText(raw: unknown, fallbackKey: string): string {
+  const code = String(raw).split(":")[0];
+  if (code === "invalid_name") return translate(current.resolved, "settings.create.err.name");
+  if (code === "not_found") return translate(current.resolved, "settings.manage.errMissing");
+  return translate(current.resolved, fallbackKey);
+}
+
+function renderImportedCharacters() {
+  const packs = listSkins()
+    .filter((pack) => pack.origin === "user")
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const active = effectiveSkinId(current.skin);
+  importedEmpty.hidden = packs.length > 0;
+  importedList.replaceChildren(
+    ...packs.map((pack) => {
+      const item = document.createElement("li");
+      item.className = "imported-item";
+      item.dataset.skinId = pack.id;
+
+      const art = document.createElement("img");
+      art.className = "imported-art";
+      art.src = pack.previewUrl;
+      art.alt = "";
+      if (isUpscaled(pack)) art.style.imageRendering = "pixelated";
+
+      const info = document.createElement("div");
+      info.className = "imported-info";
+      const name = document.createElement("span");
+      name.className = "imported-name";
+      const displayName = characterName(pack, current.resolved);
+      name.textContent = displayName;
+      name.title = displayName;
+      info.append(name);
+
+      const actions = document.createElement("div");
+      actions.className = "imported-actions";
+      if (pack.id === active) {
+        const badge = document.createElement("span");
+        badge.className = "manage-badge";
+        badge.textContent = translate(current.resolved, "settings.manage.inUse");
+        actions.append(badge);
+      } else {
+        const use = document.createElement("button");
+        use.type = "button";
+        use.className = "manage-action primary";
+        use.textContent = translate(current.resolved, "settings.manage.use");
+        use.addEventListener("click", () => void chooseSkin(pack.id));
+        actions.append(use);
+      }
+
+      const rename = document.createElement("button");
+      rename.type = "button";
+      rename.className = "manage-action";
+      rename.dataset.action = "rename";
+      rename.textContent = translate(current.resolved, "settings.manage.rename");
+      rename.addEventListener("click", () => openRenameModal(pack.id));
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "manage-action danger";
+      remove.dataset.action = "delete";
+      remove.textContent = translate(current.resolved, "settings.manage.delete");
+      remove.addEventListener("click", () => openDeleteModal(pack.id));
+
+      actions.append(rename, remove);
+      item.append(art, info, actions);
+      return item;
+    }),
+  );
+}
+
+function openRenameModal(id: string) {
+  const pack = skinById(id);
+  if (!pack) return;
+  renamingSkinId = id;
+  renameInput.value = characterName(pack, current.resolved);
+  renameError.hidden = true;
+  renameError.textContent = "";
+  renameModal.hidden = false;
+  renamePanel.focus();
+  renameInput.focus();
+  renameInput.select();
+}
+
+function closeRenameModal() {
+  if (renameInFlight) return;
+  renamingSkinId = null;
+  renameModal.hidden = true;
+}
+
+async function confirmRename() {
+  if (!isTauri || renameInFlight || !renamingSkinId) return;
+  const id = renamingSkinId;
+  const name = renameInput.value.trim();
+  if (!name) {
+    renameError.hidden = false;
+    renameError.textContent = translate(current.resolved, "settings.create.err.name");
+    renameInput.focus();
+    return;
+  }
+  const pack = skinById(id);
+  if (pack && name === characterName(pack, current.resolved)) {
+    closeRenameModal();
+    return;
+  }
+  renameInFlight = true;
+  renameError.hidden = true;
+  renameInput.disabled = true;
+  renameCancel.disabled = true;
+  renameConfirm.disabled = true;
+  try {
+    const payload = await invoke<UserSkinPayload>("rename_user_skin", { id, name });
+    const updated = registerUserSkin(payload);
+    if (!updated) throw new Error("invalid_user_skin");
+    renamingSkinId = null;
+    renameModal.hidden = true;
+    renderCharacters();
+  } catch (error) {
+    console.warn("failed to rename skin", error);
+    renameError.hidden = false;
+    renameError.textContent = manageErrorText(error, "settings.manage.errRename");
+    renameInput.focus();
+  } finally {
+    renameInFlight = false;
+    renameInput.disabled = false;
+    renameCancel.disabled = false;
+    renameConfirm.disabled = false;
+  }
+}
+
+function openDeleteModal(id: string) {
+  const pack = skinById(id);
+  if (!pack) return;
+  deletingSkinId = id;
+  const name = characterName(pack, current.resolved);
+  const active = effectiveSkinId(current.skin) === id;
+  const key = active ? "settings.manage.deleteActiveLead" : "settings.manage.deleteLead";
+  deleteLead.classList.remove("is-error");
+  deleteLead.textContent = translate(current.resolved, key).replace("{name}", name);
+  deleteModal.hidden = false;
+  deletePanel.focus();
+  deleteCancel.focus();
+}
+
+function closeDeleteModal() {
+  if (deleteInFlight) return;
+  deletingSkinId = null;
+  deleteModal.hidden = true;
+}
+
+async function confirmDelete() {
+  if (!isTauri || deleteInFlight || !deletingSkinId) return;
+  const id = deletingSkinId;
+  deleteInFlight = true;
+  deleteCancel.disabled = true;
+  deleteConfirm.disabled = true;
+  try {
+    const view = await invoke<SettingsView>("delete_user_skin", { id });
+    unregisterUserSkin(id);
+    deletingSkinId = null;
+    deleteModal.hidden = true;
+    render(view);
+  } catch (error) {
+    console.warn("failed to delete skin", error);
+    const code = String(error).split(":")[0];
+    if (code === "not_found") {
+      unregisterUserSkin(id);
+      deletingSkinId = null;
+      deleteModal.hidden = true;
+      renderCharacters();
+      return;
+    }
+    deleteLead.classList.add("is-error");
+    deleteLead.textContent = manageErrorText(error, "settings.manage.errDelete");
+  } finally {
+    deleteInFlight = false;
+    deleteCancel.disabled = false;
+    deleteConfirm.disabled = false;
+  }
+}
+
+function openImportPage() {
+  switchPage("create");
+  document.querySelector<HTMLButtonElement>("#create-mode-import")?.click();
 }
 
 function accessoryName(entry: AccessoryEntry, language: Language) {
@@ -538,7 +761,12 @@ async function installUpdate() {
 function render(view: SettingsView) {
   current = view;
   applyTranslations(document, view.resolved);
+  for (const tab of tabs) {
+    const label = tab.querySelector("span")?.textContent?.trim();
+    if (label) tab.title = label;
+  }
   playground.refreshLanguage();
+  createGuide.refreshLanguage();
   document.title = translate(view.resolved, "settings.title");
   closeButton.setAttribute("aria-label", translate(view.resolved, "settings.close"));
   closeButton.title = translate(view.resolved, "settings.close");
@@ -1064,7 +1292,7 @@ for (const tab of tabs) {
 draftInput.addEventListener("change", () => {
   const file = draftInput.files?.[0];
   draftInput.value = "";
-  if (file) void loadDraft(file);
+  if (file) void loadDraft({ kind: "file", file });
 });
 
 const PACKAGE_MAX_BYTES = 64 * 1024 * 1024;
@@ -1081,6 +1309,21 @@ const SLOT_FILES: Record<string, string> = {
 interface PackageInspection {
   present: string[];
   missing: string[];
+}
+
+interface DroppedPackage {
+  name: string;
+  size: number;
+  package: string;
+}
+
+type DraftSource =
+  | { kind: "file"; file: File }
+  | { kind: "path"; path: string };
+
+function fileNameFromPath(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] ?? "";
 }
 
 function setDraftHintText(text: string) {
@@ -1131,24 +1374,28 @@ function packageErrorText(raw: unknown): string {
       return translate(current.resolved, "settings.create.err.name");
     case "too_large":
       return translate(current.resolved, "settings.create.err.large");
+    case "read_failed":
+      return translate(current.resolved, "settings.create.err.read");
     default:
       return translate(current.resolved, "settings.create.err.generic");
   }
 }
 
-async function loadDraft(file: File) {
+async function loadDraft(source: DraftSource) {
   const token = ++draftLoadToken;
-  draftFile = null;
+  draftLoadedName = "";
   draftPackage = "";
   draftFileLabel.textContent = "";
   updateCreateState();
 
-  if (!file.name.toLowerCase().endsWith(".zip")) {
+  const initialName =
+    source.kind === "file" ? source.file.name : fileNameFromPath(source.path);
+  if (!initialName.toLowerCase().endsWith(".zip")) {
     draftSlot.dataset.state = "error";
     setDraftHint("settings.create.err.notZip");
     return;
   }
-  if (file.size > PACKAGE_MAX_BYTES) {
+  if (source.kind === "file" && source.file.size > PACKAGE_MAX_BYTES) {
     draftSlot.dataset.state = "error";
     setDraftHint("settings.create.err.packageLarge");
     return;
@@ -1157,9 +1404,16 @@ async function loadDraft(file: File) {
   draftSlot.dataset.state = "loading";
   setDraftHint("settings.create.loading");
   try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const loaded =
+      source.kind === "file"
+        ? {
+            name: source.file.name,
+            size: source.file.size,
+            package: bytesToBase64(new Uint8Array(await source.file.arrayBuffer())),
+          }
+        : await invoke<DroppedPackage>("read_dropped_package", { path: source.path });
     if (token !== draftLoadToken) return;
-    draftPackage = bytesToBase64(bytes);
+    draftPackage = loaded.package;
     if (isTauri) {
       const inspection = await invoke<PackageInspection>("inspect_user_skin_package", {
         package: draftPackage,
@@ -1173,10 +1427,10 @@ async function loadDraft(file: File) {
       }
     }
     draftSlot.dataset.state = "loaded";
-    draftFile = file;
-    draftFileLabel.textContent = `${file.name} · ${formatFileSize(file.size)}`;
+    draftLoadedName = loaded.name;
+    draftFileLabel.textContent = `${loaded.name} · ${formatFileSize(loaded.size)}`;
     setDraftHint("settings.create.packageReady");
-    const auto = autoNameFromFile(file.name);
+    const auto = autoNameFromFile(loaded.name);
     if (!draftNameInput.value.trim() || draftNameInput.value === draftAutoName) {
       draftNameInput.value = auto;
     }
@@ -1192,41 +1446,172 @@ async function loadDraft(file: File) {
   }
 }
 
+let draftDragDepth = 0;
+let draftDragHint: { text: string; i18n: string | null } | null = null;
+
+function canDropDraft(): boolean {
+  return !creatingSkin && !pages.create.hidden && !createImportPanel.hidden;
+}
+
+function dragHasFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+function setDraftDragging(active: boolean) {
+  if (active) {
+    draftSlot.dataset.dragging = "true";
+    if (!draftDragHint) {
+      draftDragHint = {
+        text: draftHint.textContent ?? "",
+        i18n: draftHint.dataset.i18n ?? null,
+      };
+    }
+    delete draftHint.dataset.i18n;
+    draftHint.textContent = translate(current.resolved, "settings.create.dropHint");
+    return;
+  }
+  delete draftSlot.dataset.dragging;
+  if (!draftDragHint) return;
+  const hint = draftDragHint;
+  draftDragHint = null;
+  if (hint.i18n) {
+    draftHint.dataset.i18n = hint.i18n;
+    draftHint.textContent = translate(current.resolved, hint.i18n);
+  } else {
+    delete draftHint.dataset.i18n;
+    draftHint.textContent = hint.text;
+  }
+}
+
+function clearDraftDrag() {
+  draftDragDepth = 0;
+  setDraftDragging(false);
+}
+
+createImportPanel.addEventListener("dragenter", (event) => {
+  if (!dragHasFiles(event) || !canDropDraft()) return;
+  event.preventDefault();
+  draftDragDepth += 1;
+  setDraftDragging(true);
+});
+
+createImportPanel.addEventListener("dragover", (event) => {
+  if (!dragHasFiles(event)) return;
+  if (!canDropDraft()) {
+    clearDraftDrag();
+    return;
+  }
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+  setDraftDragging(true);
+});
+
+createImportPanel.addEventListener("dragleave", () => {
+  if (draftDragDepth === 0) return;
+  draftDragDepth -= 1;
+  if (draftDragDepth === 0) setDraftDragging(false);
+});
+
+createImportPanel.addEventListener("drop", (event) => {
+  if (!dragHasFiles(event)) return;
+  event.preventDefault();
+  clearDraftDrag();
+  if (!canDropDraft()) return;
+  const files = Array.from(event.dataTransfer?.files ?? []);
+  const file =
+    files.find((item) => item.name.toLowerCase().endsWith(".zip")) ?? files[0];
+  if (file) void loadDraft({ kind: "file", file });
+});
+
+document.addEventListener("dragover", (event) => {
+  if (!dragHasFiles(event)) return;
+  event.preventDefault();
+  const inside =
+    event.target instanceof Node &&
+    createImportPanel.contains(event.target) &&
+    canDropDraft();
+  if (!inside && event.dataTransfer) event.dataTransfer.dropEffect = "none";
+});
+
+document.addEventListener("drop", (event) => {
+  if (!dragHasFiles(event)) return;
+  event.preventDefault();
+  const inside =
+    event.target instanceof Node && createImportPanel.contains(event.target);
+  if (!inside) clearDraftDrag();
+});
+
+window.addEventListener("blur", clearDraftDrag);
+document.addEventListener("dragend", clearDraftDrag);
+
+function pickDroppedPath(paths: string[]): string | undefined {
+  return (
+    paths.find((path) => fileNameFromPath(path).toLowerCase().endsWith(".zip")) ??
+    paths[0]
+  );
+}
+
+function initNativeDrop() {
+  void getCurrentWebview()
+    .onDragDropEvent((event) => {
+      const payload = event.payload;
+      if (payload.type === "leave") {
+        clearDraftDrag();
+        return;
+      }
+      if (payload.type === "drop") {
+        clearDraftDrag();
+        if (!canDropDraft()) return;
+        const path = pickDroppedPath(payload.paths);
+        if (path) void loadDraft({ kind: "path", path });
+        return;
+      }
+      if (!canDropDraft()) {
+        clearDraftDrag();
+        return;
+      }
+      setDraftDragging(true);
+    })
+    .catch((error) => console.warn("failed to listen for native file drops", error));
+}
+
 draftNameInput.addEventListener("input", updateCreateState);
 createButton.addEventListener("click", () => void createCharacter());
 
 function updateCreateState() {
-  const loaded = draftSlot.dataset.state === "loaded" && Boolean(draftFile) && Boolean(draftPackage);
+  const loaded =
+    draftSlot.dataset.state === "loaded" && Boolean(draftLoadedName) && Boolean(draftPackage);
   const named = draftNameInput.value.trim().length > 0;
   createButton.disabled = creatingSkin || !loaded || !named;
   draftInput.disabled = creatingSkin;
 }
 
-// 程序写入的状态文案要脱离 [data-i18n]，否则下一次 render() 会把它冲回默认提示。
-function setCreateStatus(state: "note" | "busy" | "error", text?: string) {
-  if (state === "note") {
-    createStatus.dataset.i18n = "settings.create.note";
-    createStatus.textContent = translate(current.resolved, "settings.create.note");
+function setCreateStatus(state: "idle" | "busy" | "error", text?: string) {
+  delete createStatus.dataset.i18n;
+  if (state === "idle") {
     delete createStatus.dataset.state;
+    createStatus.textContent = "";
+    createStatus.hidden = true;
     return;
   }
-  delete createStatus.dataset.i18n;
+  createStatus.hidden = false;
   createStatus.dataset.state = state;
   createStatus.textContent = text ?? "";
 }
 
 function resetCreateForm() {
   draftLoadToken += 1;
-  draftFile = null;
+  draftLoadedName = "";
   draftPackage = "";
   draftAutoName = "";
+  clearDraftDrag();
   delete draftSlot.dataset.state;
   draftInput.value = "";
   draftFileLabel.textContent = "";
   draftHint.dataset.i18n = "settings.create.importHint";
   draftHint.textContent = translate(current.resolved, "settings.create.importHint");
   draftNameInput.value = "";
-  setCreateStatus("note");
+  setCreateStatus("idle");
   updateCreateState();
 }
 
@@ -1241,7 +1626,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 async function createCharacter() {
   if (!isTauri || creatingSkin) return;
   const name = draftNameInput.value.trim();
-  if (!name || !draftFile || !draftPackage) return;
+  if (!name || !draftLoadedName || !draftPackage) return;
   creatingSkin = true;
   updateCreateState();
   setCreateStatus("busy", translate(current.resolved, "settings.create.reading"));
@@ -1255,6 +1640,7 @@ async function createCharacter() {
     const view = await invoke<SettingsView>("set_skin", { skin: pack.id });
     render(view);
     resetCreateForm();
+    createGuide.resetProgress();
     switchPage("characters");
   } catch (error) {
     console.warn("failed to create skin", error);
@@ -1264,6 +1650,30 @@ async function createCharacter() {
     updateCreateState();
   }
 }
+
+manageImportButton.addEventListener("click", openImportPage);
+manageEmptyImportButton.addEventListener("click", openImportPage);
+renameClose.addEventListener("click", closeRenameModal);
+renameCancel.addEventListener("click", closeRenameModal);
+renameConfirm.addEventListener("click", () => void confirmRename());
+renameInput.addEventListener("input", () => {
+  if (!renameError.hidden) renameError.hidden = true;
+});
+renameInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    void confirmRename();
+  }
+});
+renameModal.addEventListener("click", (event) => {
+  if (event.target === renameModal) closeRenameModal();
+});
+deleteClose.addEventListener("click", closeDeleteModal);
+deleteCancel.addEventListener("click", closeDeleteModal);
+deleteConfirm.addEventListener("click", () => void confirmDelete());
+deleteModal.addEventListener("click", (event) => {
+  if (event.target === deleteModal) closeDeleteModal();
+});
 
 for (const item of menuItems) {
   item.addEventListener("click", () => switchMenu(item.dataset.menu ?? "characters"));
@@ -1407,6 +1817,14 @@ aboutModal.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  if (!renameModal.hidden) {
+    closeRenameModal();
+    return;
+  }
+  if (!deleteModal.hidden) {
+    closeDeleteModal();
+    return;
+  }
   if (!licensesModal.hidden) closeLicenses();
   if (!aboutModal.hidden) closeAbout();
 });
@@ -1457,4 +1875,8 @@ async function init() {
 const playground = initPlayground({
   getLanguage: () => current.resolved,
 });
+const createGuide = initCreateGuide({
+  getLanguage: () => current.resolved,
+});
+if (isTauri) initNativeDrop();
 void init();

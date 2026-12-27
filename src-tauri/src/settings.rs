@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+pub const DEFAULT_SKIN: &str = "xigerika";
 pub const SCALE_MIN: f64 = 0.24;
 pub const SCALE_MAX: f64 = 0.6;
 pub const SCALE_DEFAULT: f64 = 0.4;
@@ -50,7 +51,7 @@ fn default_language() -> String {
 }
 
 fn default_skin() -> String {
-    "xigerika".into()
+    DEFAULT_SKIN.into()
 }
 
 fn default_scale() -> f64 {

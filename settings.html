@@ -412,6 +412,19 @@
               >
                 配件
               </button>
+              <button
+                class="menu-item"
+                id="menu-manage"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                aria-controls="menu-page-manage"
+                data-menu="manage"
+                tabindex="-1"
+                data-i18n="settings.menu.manage"
+              >
+                管理
+              </button>
             </nav>
 
             <div
@@ -439,6 +452,43 @@
               >
                 配件列表暂无
               </p>
+            </div>
+
+            <div
+              class="menu-page"
+              id="menu-page-manage"
+              role="tabpanel"
+              aria-labelledby="menu-manage"
+              hidden
+            >
+              <div class="manage-head">
+                <div>
+                  <h2 data-i18n="settings.manage.title">我导入的角色</h2>
+                  <p class="manage-lead" data-i18n="settings.manage.lead">
+                    重命名或删除你导入的角色包。
+                  </p>
+                </div>
+                <button
+                  id="manage-import"
+                  class="manage-add"
+                  type="button"
+                  data-i18n="settings.manage.add"
+                >
+                  导入新角色
+                </button>
+              </div>
+              <ul id="imported-character-list" class="imported-list"></ul>
+              <div id="imported-empty" class="imported-empty" hidden>
+                <p data-i18n="settings.manage.empty">还没有导入的角色包。</p>
+                <button
+                  id="manage-empty-import"
+                  class="manage-add"
+                  type="button"
+                  data-i18n="settings.manage.add"
+                >
+                  导入新角色
+                </button>
+              </div>
             </div>
           </section>
 
@@ -648,87 +698,193 @@
           </section>
 
           <section class="page" id="page-create" role="tabpanel" aria-labelledby="tab-create" hidden>
-            <div class="card create-intro">
-              <h2 data-i18n="settings.create.title">导入角色包</h2>
-              <p class="create-lead" data-i18n="settings.create.lead">
-                画师把六张设计稿打成一个 ZIP，导入这一个文件就能生成会眨眼、会拍手的角色。
-              </p>
-            </div>
-
-            <div class="create-single">
-              <label class="draft-slot" id="draft-slot">
-                <input
-                  id="draft-input"
-                  class="draft-input"
-                  type="file"
-                  accept=".zip,application/zip,application/x-zip-compressed"
-                />
-                <span class="draft-drop">
-                  <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
-                    <path
-                      d="M8 3.2v9.6M3.2 8h9.6"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                    />
-                  </svg>
-                  <svg class="draft-pack" viewBox="0 0 48 48" aria-hidden="true">
-                    <rect
-                      x="9"
-                      y="5"
-                      width="30"
-                      height="38"
-                      rx="5"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.4"
-                    />
-                    <path
-                      d="M17 13h14M17 20h14M17 27h9"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.4"
-                      stroke-linecap="round"
-                    />
-                    <path
-                      d="M30 31v9l3-2.4 3 2.4v-9"
-                      fill="currentColor"
-                      stroke="none"
-                    />
-                  </svg>
-                  <span class="draft-hint" id="draft-hint" data-i18n="settings.create.importHint"
-                    >点击导入 ZIP</span
-                  >
-                  <span class="draft-file" id="draft-file"></span>
-                </span>
-              </label>
-            </div>
-
-            <div class="create-actions">
-              <div class="create-fields">
-                <input
-                  id="draft-name"
-                  class="create-name"
-                  type="text"
-                  maxlength="40"
-                  autocomplete="off"
-                  spellcheck="false"
-                  data-i18n-placeholder="settings.create.nameHint"
-                />
-                <p class="note" id="create-status" data-i18n="settings.create.note">
-                  角色包内需包含固定命名的六张 PNG 图层，画布尺寸一致；创建后自动切换新角色。
-                </p>
-              </div>
-              <button
-                id="create-character"
-                class="create-button"
-                type="button"
-                disabled
-                data-i18n="settings.create.submit"
+            <header class="cg-top">
+              <h1 class="cg-page-title" data-i18n="settings.tab.create">创作</h1>
+              <div
+                class="cg-modes"
+                role="tablist"
+                aria-label="创作方式"
+                data-i18n-aria-label="create.mode.label"
               >
-                创建角色
-              </button>
+                <button
+                  id="create-mode-guide"
+                  class="cg-mode is-active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="create-guide-panel"
+                  tabindex="0"
+                  data-create-mode="guide"
+                  data-i18n="create.mode.guide"
+                >
+                  创作引导
+                </button>
+                <button
+                  id="create-mode-import"
+                  class="cg-mode"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="create-import-panel"
+                  tabindex="-1"
+                  data-create-mode="import"
+                  data-i18n="create.mode.import"
+                >
+                  导入角色包
+                </button>
+              </div>
+            </header>
+
+            <div
+              id="create-guide-panel"
+              class="create-guide"
+              role="tabpanel"
+              aria-labelledby="create-mode-guide"
+            >
+              <div class="cg-layout">
+                <aside
+                  class="cg-steps card"
+                  aria-label="创作步骤"
+                  data-i18n-aria-label="create.guide.stepsLabel"
+                >
+                  <div class="cg-steps-head">
+                    <span data-i18n="create.guide.progressLabel">创作步骤</span>
+                    <strong id="cg-progress-count">1 / 7</strong>
+                  </div>
+                  <div class="cg-progress-track" aria-hidden="true">
+                    <div id="cg-progress-fill" class="cg-progress-fill"></div>
+                  </div>
+                  <ol id="cg-step-list" class="cg-step-list"></ol>
+                </aside>
+
+                <section class="cg-main card">
+                  <div class="cg-meta">
+                    <span id="cg-kicker" class="cg-kicker"></span>
+                    <span id="cg-file" class="cg-file" hidden>
+                      <span data-i18n="create.guide.fileLabel">导出文件名</span>
+                      <code id="cg-file-name"></code>
+                    </span>
+                  </div>
+                  <h2 id="cg-title" class="cg-title"></h2>
+                  <p id="cg-lead" class="cg-lead"></p>
+                  <div id="cg-panels" class="cg-panels"></div>
+                  <nav
+                    class="cg-nav"
+                    aria-label="向导导航"
+                    data-i18n-aria-label="create.guide.navLabel"
+                  >
+                    <button
+                      id="cg-back"
+                      class="cg-btn cg-btn-back"
+                      type="button"
+                      data-i18n="create.guide.back"
+                    >
+                      上一步
+                    </button>
+                    <button
+                      id="cg-next"
+                      class="cg-btn cg-btn-next"
+                      type="button"
+                      data-i18n="create.guide.next"
+                    >
+                      下一步
+                    </button>
+                  </nav>
+                </section>
+              </div>
+            </div>
+
+            <div
+              id="create-import-panel"
+              class="create-import"
+              role="tabpanel"
+              aria-labelledby="create-mode-import"
+              hidden
+            >
+              <div class="card create-intro">
+                <h2 data-i18n="settings.create.title">导入角色包</h2>
+              </div>
+
+              <div id="create-import-home">
+                <div id="create-import-widget" class="create-import-widget">
+                  <div class="create-single">
+                    <label class="draft-slot" id="draft-slot">
+                      <input
+                        id="draft-input"
+                        class="draft-input"
+                        type="file"
+                        accept=".zip,application/zip,application/x-zip-compressed"
+                      />
+                      <span class="draft-drop">
+                        <svg class="draft-plus" viewBox="0 0 16 16" aria-hidden="true">
+                          <path
+                            d="M8 3.2v9.6M3.2 8h9.6"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                        <svg class="draft-pack" viewBox="0 0 48 48" aria-hidden="true">
+                          <rect
+                            x="9"
+                            y="5"
+                            width="30"
+                            height="38"
+                            rx="5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                          />
+                          <path
+                            d="M17 13h14M17 20h14M17 27h9"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2.4"
+                            stroke-linecap="round"
+                          />
+                          <path
+                            d="M30 31v9l3-2.4 3 2.4v-9"
+                            fill="currentColor"
+                            stroke="none"
+                          />
+                        </svg>
+                        <span
+                          class="draft-hint"
+                          id="draft-hint"
+                          data-i18n="settings.create.importHint"
+                          >点击导入 ZIP</span
+                        >
+                        <span class="draft-file" id="draft-file"></span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div class="create-actions">
+                    <div class="create-fields">
+                      <input
+                        id="draft-name"
+                        class="create-name"
+                        type="text"
+                        maxlength="40"
+                        autocomplete="off"
+                        spellcheck="false"
+                        data-i18n-placeholder="settings.create.nameHint"
+                      />
+                      <p class="note" id="create-status" hidden></p>
+                    </div>
+                    <button
+                      id="create-character"
+                      class="create-button"
+                      type="button"
+                      disabled
+                      data-i18n="settings.create.submit"
+                    >
+                      创建角色
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           </section>
         </div>
@@ -865,6 +1021,105 @@
           </p>
         </div>
         <p class="about-sign" data-i18n="about.made">Made with Qoder</p>
+      </div>
+    </div>
+
+    <div
+      id="rename-modal"
+      class="modal manage-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rename-title"
+      hidden
+    >
+      <div class="modal-panel manage-modal-panel" tabindex="-1">
+        <button
+          id="rename-close"
+          class="modal-close manage-modal-close"
+          type="button"
+          data-i18n-aria-label="settings.close"
+        >
+          ×
+        </button>
+        <h2 id="rename-title" class="modal-title" data-i18n="settings.manage.renameTitle">
+          重命名角色
+        </h2>
+        <p class="modal-intro" data-i18n="settings.manage.renameLead">
+          只修改显示名称，角色内容不变。
+        </p>
+        <label class="manage-field">
+          <span data-i18n="settings.manage.nameLabel">角色名称</span>
+          <input
+            id="rename-input"
+            class="create-name manage-name-input"
+            type="text"
+            maxlength="40"
+            autocomplete="off"
+            data-i18n-placeholder="settings.create.nameHint"
+            placeholder="角色名称（1–40 字）"
+          />
+        </label>
+        <p id="rename-error" class="manage-error" role="alert" hidden></p>
+        <div class="manage-modal-actions">
+          <button
+            id="rename-cancel"
+            class="manage-action"
+            type="button"
+            data-i18n="settings.manage.cancel"
+          >
+            取消
+          </button>
+          <button
+            id="rename-confirm"
+            class="manage-action primary"
+            type="button"
+            data-i18n="settings.manage.save"
+          >
+            保存
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="delete-modal"
+      class="modal manage-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-title"
+      hidden
+    >
+      <div class="modal-panel manage-modal-panel" tabindex="-1">
+        <button
+          id="delete-close"
+          class="modal-close manage-modal-close"
+          type="button"
+          data-i18n-aria-label="settings.close"
+        >
+          ×
+        </button>
+        <h2 id="delete-title" class="modal-title" data-i18n="settings.manage.deleteTitle">
+          删除角色
+        </h2>
+        <p id="delete-lead" class="modal-intro"></p>
+        <div class="manage-modal-actions">
+          <button
+            id="delete-cancel"
+            class="manage-action"
+            type="button"
+            data-i18n="settings.manage.cancel"
+          >
+            取消
+          </button>
+          <button
+            id="delete-confirm"
+            class="manage-action danger"
+            type="button"
+            data-i18n="settings.manage.delete"
+          >
+            删除
+          </button>
+        </div>
       </div>
     </div>
   </body>
