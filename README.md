@@ -10,10 +10,10 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS 12+（Apple Silicon） | [FrankTappo-macos-arm64.dmg](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-macos-arm64.dmg)（macOS 0.3.6 补传前请先使用 [v0.3.5 安装包](https://github.com/frankSoft365/Frank-Tappo/releases/download/v0.3.5/FrankTappo-macos-arm64.dmg)） |
+| macOS 12+（Apple Silicon） | [FrankTappo-macos-arm64.dmg](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-macos-arm64.dmg) |
 | Windows 10/11 x64 | [FrankTappo-windows-x64-setup.exe](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-windows-x64-setup.exe) |
 
-链接固定指向最新版本（Windows 当前 0.3.6；macOS 0.3.6 安装包稍后补传，当前仍为 0.3.5），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
+链接固定指向最新版本（当前双平台均为 0.3.6），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
 
 ### 安装
 
@@ -34,7 +34,7 @@
 - 角色页新增「管理」页签：列出我导入的角色包，可重命名、删除（删除正在使用的角色会切回默认角色），也可从这里导入新角色；导入页支持直接拖入 ZIP。
 - 修复：Windows 开启 140% 文本缩放等窄窗下，「游乐场」改为自适应两列布局（更窄时侧栏收成图标栏），整页不出现横向溢出与多余滚动，新手引导 3 步的目标元素与气泡保持在视口内。
 - 修复：手柄摇杆方向参与计数——推离中心 ≥50% 计一次，回落到 ≤35% 才松开；斜推双轴只计一次，反向直推先松开旧方向再计新方向；连接后 500ms 稳定期内已推住的摇杆不补计，断开时清理按住状态。手柄按钮与扳机行为不变。
-- macOS 安装包：0.3.6 稍后由 Mac 侧构建并补传（当前 macOS 最新为 0.3.5）。
+- macOS 安装包：`Frank.Tappo_0.3.6_aarch64.dmg`（5,555,649 字节，SHA-256 `5a776879634dd3d78be84c7f03691858fd3674fa526584c8ed17778e8d98adc2`）；应用内更新包 `Frank.Tappo_0.3.6_aarch64.app.tar.gz`（4,503,963 字节，SHA-256 `58395d84b13212b65b78107a3d7f216235378a5a7a7781e8584180a784649652`）。0.3.3–0.3.5 用户可直接在设置页应用内更新到本版。
 - Windows 安装包：`Frank.Tappo_0.3.6_x64-setup.exe`（NSIS，2,904,646 字节，SHA-256 `8bb2755eaa146c3b64e82de28cd5f96944d73c8b2369f2402df016c6907d91bc`）。0.3.3–0.3.5 用户可直接在设置页应用内更新到本版。
 
 ## 0.3.5 更新
@@ -114,9 +114,9 @@
 
 ### Apple Silicon Mac
 
-- 安装包（macOS 最新 0.3.5，0.3.6 稍后补传）：`Frank.Tappo_0.3.5_aarch64.dmg`（5,515,525 字节，SHA-256 `8142918ef51e28b690a2b70d306ac62cf7094093264cb71ecdd80d179b8efc41`），仅适用于 M 系列芯片 Mac。
-- GitHub Release（macOS 当前可用）：[v0.3.5](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.5)（GitHub 展示资产名时会把空格规范成点号）。
-- 从 0.3.2 及更早升级：那一代没有更新插件，需手动安装一次 0.3.3 或更新版本；之后设置页「检查更新」即可在线升级。0.3.3、0.3.4 用户可直接在设置页在线更新到 0.3.5。0.3.6 的 macOS 安装包补传并合并清单后恢复在线更新；补传前 macOS 的「检查更新」会提示 target not found。
+- 安装包（macOS 最新 0.3.6）：`Frank.Tappo_0.3.6_aarch64.dmg`（5,555,649 字节，SHA-256 `5a776879634dd3d78be84c7f03691858fd3674fa526584c8ed17778e8d98adc2`），仅适用于 M 系列芯片 Mac。
+- GitHub Release（macOS 当前可用）：[v0.3.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.6)（GitHub 展示资产名时会把空格规范成点号）。
+- 从 0.3.2 及更早升级：那一代没有更新插件，需手动安装一次 0.3.3 或更新版本；之后设置页「检查更新」即可在线升级。0.3.3–0.3.5 用户可直接在设置页在线更新到 0.3.6。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
