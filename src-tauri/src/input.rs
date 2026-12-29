@@ -2,6 +2,7 @@
 // key-to-text conversion); Windows uses a raw input sink window so games and
 // elevated windows still report presses where low-level hooks are dropped.
 
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -228,6 +229,19 @@ impl PressBurst {
 
 static PRESS_BURST: Mutex<PressBurst> = Mutex::new(PressBurst { started: None });
 
+// A stick must be pushed well away from rest before it counts, and fall back
+// toward center before it can count again. The gap keeps drift or a stick
+// hovering around one threshold from chattering into extra claps.
+const STICK_PRESS_THRESHOLD: f32 = 0.5;
+const STICK_RELEASE_THRESHOLD: f32 = 0.35;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct StickDirection {
+    pad: usize,
+    axis: gilrs::Axis,
+    positive: bool,
+}
+
 // The physical control that produced the current counted clap. The hand leaves
 // the counter board when exactly this control is released; releasing a chord
 // partner or an older press does not end a newer clap.
@@ -236,6 +250,7 @@ enum PressSource {
     Key(u32),
     Mouse(u8),
     Pad(gilrs::Button),
+    PadStick(StickDirection),
     // macOS reports modifier presses as flag deltas without a stable per-key
     // identity, so its claps keep the fixed dwell instead of a release.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -303,10 +318,107 @@ pub fn spawn_listener(app: AppHandle) {
     platform::spawn(app);
 }
 
-#[cfg(test)]
-fn is_gamepad_press(event: gilrs::EventType) -> bool {
-    // gilrs already emits ButtonPressed for analog-to-button hysteresis crossings.
-    matches!(event, gilrs::EventType::ButtonPressed(_, _))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StickSignal {
+    Press(StickDirection),
+    Release(StickDirection),
+}
+
+#[derive(Default)]
+struct StickTrack {
+    held: HashSet<StickDirection>,
+}
+
+impl StickTrack {
+    fn axis(&mut self, pad: usize, axis: gilrs::Axis, value: f32) -> Vec<StickSignal> {
+        if !axis.is_stick() {
+            return Vec::new();
+        }
+        let directions = [true, false].map(|positive| StickDirection { pad, axis, positive });
+        let mut signals = Vec::new();
+        // Releases come first so flipping straight to the other side ends the
+        // old clap before the new one starts.
+        for direction in directions {
+            let deflection = if direction.positive { value } else { -value };
+            if deflection <= STICK_RELEASE_THRESHOLD && self.held.remove(&direction) {
+                signals.push(StickSignal::Release(direction));
+            }
+        }
+        for direction in directions {
+            let deflection = if direction.positive { value } else { -value };
+            if deflection >= STICK_PRESS_THRESHOLD && self.held.insert(direction) {
+                signals.push(StickSignal::Press(direction));
+            }
+        }
+        signals
+    }
+
+    fn disconnect(&mut self, pad: usize) -> Vec<StickDirection> {
+        let mut released: Vec<_> = self
+            .held
+            .iter()
+            .copied()
+            .filter(|direction| direction.pad == pad)
+            .collect();
+        released.sort_by_key(|direction| (direction.axis as u16, direction.positive));
+        for direction in &released {
+            self.held.remove(direction);
+        }
+        released
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GamepadSignal {
+    Press(PressSource),
+    Release(PressSource),
+}
+
+#[derive(Default)]
+struct GamepadInputs {
+    sticks: StickTrack,
+}
+
+impl GamepadInputs {
+    fn handle(&mut self, pad: usize, event: gilrs::EventType, ready: bool) -> Vec<GamepadSignal> {
+        use gilrs::EventType;
+
+        let mut signals = Vec::new();
+        match event {
+            // gilrs already emits ButtonPressed for analog-to-button hysteresis crossings.
+            EventType::ButtonPressed(button, _) if ready => {
+                signals.push(GamepadSignal::Press(PressSource::Pad(button)));
+            }
+            EventType::ButtonReleased(button, _) => {
+                signals.push(GamepadSignal::Release(PressSource::Pad(button)));
+            }
+            EventType::AxisChanged(axis, value, _) => {
+                for stick in self.sticks.axis(pad, axis, value) {
+                    match stick {
+                        StickSignal::Press(direction) if ready => {
+                            signals.push(GamepadSignal::Press(PressSource::PadStick(direction)));
+                        }
+                        // A stick held through the settle window stays held: it
+                        // must return to center before a new push can count.
+                        StickSignal::Press(_) => {}
+                        StickSignal::Release(direction) => {
+                            signals.push(GamepadSignal::Release(PressSource::PadStick(direction)));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        signals
+    }
+
+    fn disconnect(&mut self, pad: usize) -> Vec<GamepadSignal> {
+        self.sticks
+            .disconnect(pad)
+            .into_iter()
+            .map(|direction| GamepadSignal::Release(PressSource::PadStick(direction)))
+            .collect()
+    }
 }
 
 pub fn spawn_gamepad_listener(app: AppHandle) {
@@ -330,6 +442,7 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
                 .gamepads()
                 .map(|(id, _)| (id, Instant::now() + settle_time))
                 .collect();
+            let mut inputs = GamepadInputs::default();
             crate::log_line(&format!(
                 "[input] gamepad listener ready ({} connected)",
                 ready_at.len()
@@ -338,22 +451,24 @@ pub fn spawn_gamepad_listener(app: AppHandle) {
             while let Some(event) = gamepads.next_event_blocking(None) {
                 gamepads.inc();
                 let now = Instant::now();
-                match event.event {
+                let pad = usize::from(event.id);
+                let ready = ready_at.get(&event.id).is_some_and(|ready| now >= *ready);
+                let signals = match event.event {
                     EventType::Connected => {
                         ready_at.insert(event.id, now + settle_time);
+                        inputs.disconnect(pad)
                     }
                     EventType::Disconnected => {
                         ready_at.remove(&event.id);
+                        inputs.disconnect(pad)
                     }
-                    EventType::ButtonPressed(button, _)
-                        if ready_at.get(&event.id).is_some_and(|ready| now >= *ready) =>
-                    {
-                        emit_press(&app, PressSource::Pad(button));
+                    event => inputs.handle(pad, event, ready),
+                };
+                for signal in signals {
+                    match signal {
+                        GamepadSignal::Press(source) => emit_press(&app, source),
+                        GamepadSignal::Release(source) => emit_release(&app, source),
                     }
-                    EventType::ButtonReleased(button, _) => {
-                        emit_release(&app, PressSource::Pad(button));
-                    }
-                    _ => {}
                 }
             }
             crate::log_line("[input] gamepad listener stopped");
@@ -1491,51 +1606,222 @@ mod tests {
         thread.join().unwrap();
     }
 
-    #[test]
-    fn gamepad_counts_only_button_pressed_including_mapped_analog_buttons() {
-        use gilrs::{Axis, Button, EventType};
-        // to_nec supplies real gilrs Code values without discovering any hardware.
-        for button in [Button::South, Button::LeftTrigger2, Button::DPadUp] {
-            let code = button.to_nec().unwrap();
-            assert!(is_gamepad_press(EventType::ButtonPressed(button, code)));
-            for event in [
-                EventType::ButtonReleased(button, code),
-                EventType::ButtonRepeated(button, code),
-                EventType::ButtonChanged(button, 0.0, code),
-                EventType::ButtonChanged(button, 0.5, code),
-                EventType::ButtonChanged(button, 1.0, code),
-                EventType::AxisChanged(Axis::LeftStickX, -1.0, code),
-                EventType::AxisChanged(Axis::LeftStickY, 1.0, code),
-                EventType::Connected,
-                EventType::Disconnected,
-                EventType::Dropped,
-                EventType::ForceFeedbackEffectCompleted,
-            ] {
-                assert!(!is_gamepad_press(event), "{event:?}");
-            }
-        }
+    fn stick_dir(pad: usize, axis: gilrs::Axis, positive: bool) -> StickDirection {
+        StickDirection { pad, axis, positive }
     }
 
     #[test]
-    fn gilrs_press_and_changed_pair_counts_once() {
-        use gilrs::{Button, EventType};
-        let button = Button::RightTrigger2;
-        let code = button.to_nec().unwrap();
-        let events = [
-            EventType::ButtonChanged(button, 0.4, code),
-            EventType::ButtonPressed(button, code),
-            EventType::ButtonChanged(button, 1.0, code),
-            EventType::ButtonChanged(button, 0.8, code),
-            EventType::ButtonReleased(button, code),
-            EventType::ButtonChanged(button, 0.0, code),
-        ];
+    fn stick_push_counts_once_until_it_returns_toward_center() {
+        use gilrs::Axis;
+        let mut track = StickTrack::default();
+        let axis = Axis::LeftStickX;
+        let direction = stick_dir(0, axis, true);
+        assert!(track.axis(0, axis, 0.0).is_empty());
+        assert!(track.axis(0, axis, 0.49).is_empty());
+        assert_eq!(track.axis(0, axis, 0.5), [StickSignal::Press(direction)]);
+        // Holding or slowly working the stick inside the hysteresis band is still one clap.
+        for value in [0.6, 0.8, 1.0, 0.95, 0.5, 0.36] {
+            assert!(track.axis(0, axis, value).is_empty(), "{value}");
+        }
+        // Must fall past the release threshold before another push can count.
+        assert_eq!(track.axis(0, axis, 0.35), [StickSignal::Release(direction)]);
+        assert!(track.axis(0, axis, 0.34).is_empty());
+        assert_eq!(track.axis(0, axis, 0.5), [StickSignal::Press(direction)]);
+    }
+
+    #[test]
+    fn opposite_stick_directions_and_other_axes_count_independently() {
+        use gilrs::Axis;
+        let mut track = StickTrack::default();
+        let left_negative = stick_dir(0, Axis::LeftStickX, false);
+        assert!(track.axis(0, Axis::LeftStickX, -0.49).is_empty());
         assert_eq!(
-            events
-                .into_iter()
-                .filter(|event| is_gamepad_press(*event))
-                .count(),
-            1
+            track.axis(0, Axis::LeftStickX, -0.5),
+            [StickSignal::Press(left_negative)]
         );
+        let right_positive = stick_dir(0, Axis::RightStickY, true);
+        assert_eq!(
+            track.axis(0, Axis::RightStickY, 0.8),
+            [StickSignal::Press(right_positive)]
+        );
+        let second_pad = stick_dir(1, Axis::LeftStickX, true);
+        assert_eq!(
+            track.axis(1, Axis::LeftStickX, 0.8),
+            [StickSignal::Press(second_pad)]
+        );
+        assert_eq!(
+            track.axis(0, Axis::LeftStickX, -0.35),
+            [StickSignal::Release(left_negative)]
+        );
+        assert!(track.held.contains(&right_positive));
+        assert!(track.held.contains(&second_pad));
+    }
+
+    #[test]
+    fn stick_flip_to_the_opposite_side_releases_then_presses() {
+        use gilrs::Axis;
+        let mut track = StickTrack::default();
+        let positive = stick_dir(0, Axis::LeftStickY, true);
+        let negative = stick_dir(0, Axis::LeftStickY, false);
+        assert_eq!(
+            track.axis(0, Axis::LeftStickY, 0.8),
+            [StickSignal::Press(positive)]
+        );
+        assert_eq!(
+            track.axis(0, Axis::LeftStickY, -0.8),
+            [StickSignal::Release(positive), StickSignal::Press(negative)]
+        );
+        assert!(track.held.contains(&negative));
+    }
+
+    #[test]
+    fn non_stick_axes_never_count() {
+        use gilrs::Axis;
+        let mut track = StickTrack::default();
+        for axis in [
+            Axis::LeftZ,
+            Axis::RightZ,
+            Axis::DPadX,
+            Axis::DPadY,
+            Axis::Unknown,
+        ] {
+            assert!(track.axis(0, axis, 1.0).is_empty(), "{axis:?}");
+            assert!(track.axis(0, axis, -1.0).is_empty(), "{axis:?}");
+        }
+        assert!(track.held.is_empty());
+    }
+
+    #[test]
+    fn disconnect_releases_held_sticks_for_that_pad_and_rearms() {
+        use gilrs::Axis;
+        let mut track = StickTrack::default();
+        let left_x = stick_dir(0, Axis::LeftStickX, true);
+        let left_y = stick_dir(0, Axis::LeftStickY, false);
+        let other_pad = stick_dir(1, Axis::RightStickX, true);
+        track.axis(0, Axis::LeftStickX, 0.8);
+        track.axis(0, Axis::LeftStickY, -0.8);
+        track.axis(1, Axis::RightStickX, 0.8);
+        let released = track.disconnect(0);
+        assert_eq!(released.len(), 2);
+        assert!(released.contains(&left_x));
+        assert!(released.contains(&left_y));
+        assert!(track.disconnect(0).is_empty());
+        assert!(track.held.contains(&other_pad));
+        // After reconnecting, the same deflection is a fresh push.
+        assert_eq!(
+            track.axis(0, Axis::LeftStickX, 0.8),
+            [StickSignal::Press(left_x)]
+        );
+    }
+
+    #[test]
+    fn gamepad_settle_window_suppresses_new_presses_but_remembers_held_sticks() {
+        use gilrs::{Axis, Button, EventType};
+        let mut inputs = GamepadInputs::default();
+        let button = Button::South;
+        let code = button.to_nec().unwrap();
+        assert!(inputs
+            .handle(0, EventType::ButtonPressed(button, code), false)
+            .is_empty());
+        assert_eq!(
+            inputs.handle(0, EventType::ButtonPressed(button, code), true),
+            [GamepadSignal::Press(PressSource::Pad(button))]
+        );
+        assert_eq!(
+            inputs.handle(0, EventType::ButtonReleased(button, code), false),
+            [GamepadSignal::Release(PressSource::Pad(button))]
+        );
+        let direction = stick_dir(0, Axis::LeftStickX, true);
+        assert!(inputs
+            .handle(
+                0,
+                EventType::AxisChanged(Axis::LeftStickX, 0.8, code),
+                false
+            )
+            .is_empty());
+        // Still pushed when the settle window ends: this is the initial hold, not a push.
+        assert!(inputs
+            .handle(
+                0,
+                EventType::AxisChanged(Axis::LeftStickX, 0.9, code),
+                true
+            )
+            .is_empty());
+        assert_eq!(
+            inputs.handle(
+                0,
+                EventType::AxisChanged(Axis::LeftStickX, 0.0, code),
+                true
+            ),
+            [GamepadSignal::Release(PressSource::PadStick(direction))]
+        );
+        assert_eq!(
+            inputs.handle(
+                0,
+                EventType::AxisChanged(Axis::LeftStickX, 0.7, code),
+                true
+            ),
+            [GamepadSignal::Press(PressSource::PadStick(direction))]
+        );
+    }
+
+    #[test]
+    fn gamepad_buttons_keep_counting_through_button_pressed_only() {
+        use gilrs::{Button, EventType};
+        let mut inputs = GamepadInputs::default();
+        let button = Button::LeftTrigger2;
+        let code = button.to_nec().unwrap();
+        for event in [
+            EventType::ButtonRepeated(button, code),
+            EventType::ButtonChanged(button, 0.0, code),
+            EventType::ButtonChanged(button, 0.5, code),
+            EventType::ButtonChanged(button, 1.0, code),
+            EventType::Connected,
+            EventType::Disconnected,
+            EventType::Dropped,
+            EventType::ForceFeedbackEffectCompleted,
+        ] {
+            assert!(inputs.handle(0, event, true).is_empty(), "{event:?}");
+        }
+        // Triggers mapped to analog buttons count once through gilrs' ButtonPressed.
+        assert_eq!(
+            inputs.handle(0, EventType::ButtonPressed(button, code), true),
+            [GamepadSignal::Press(PressSource::Pad(button))]
+        );
+        assert!(inputs
+            .handle(0, EventType::ButtonChanged(button, 1.0, code), true)
+            .is_empty());
+        assert!(inputs
+            .handle(0, EventType::ButtonChanged(button, 0.8, code), true)
+            .is_empty());
+        assert_eq!(
+            inputs.handle(0, EventType::ButtonReleased(button, code), true),
+            [GamepadSignal::Release(PressSource::Pad(button))]
+        );
+        assert!(inputs
+            .handle(0, EventType::ButtonChanged(button, 0.0, code), true)
+            .is_empty());
+    }
+
+    #[test]
+    fn gamepad_disconnect_emits_releases_for_held_sticks() {
+        use gilrs::{Axis, Button, EventType};
+        let mut inputs = GamepadInputs::default();
+        let code = Button::South.to_nec().unwrap();
+        let direction = stick_dir(3, Axis::RightStickY, false);
+        assert_eq!(
+            inputs.handle(
+                3,
+                EventType::AxisChanged(Axis::RightStickY, -0.9, code),
+                true
+            ),
+            [GamepadSignal::Press(PressSource::PadStick(direction))]
+        );
+        assert_eq!(
+            inputs.disconnect(3),
+            [GamepadSignal::Release(PressSource::PadStick(direction))]
+        );
+        assert!(inputs.disconnect(3).is_empty());
     }
 
     #[test]
