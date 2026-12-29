@@ -675,3 +675,15 @@
 - 修改（`src-tauri/src/input.rs`）：新增 `StickTrack` 与 `GamepadInputs`，左右摇杆 X/Y 的四个方向各自作为离散按下来源（`PressSource::PadStick`）：推离中心 `>=0.5` 计一次，回落到 `<=0.35` 才松开并允许下一次计数（滞回过滤中立漂移与边界抖动）；同拍 25ms 闸门保持不变，斜推两轴只计一次；反向直推先释放旧方向再按新方向；连接/断开清理该手柄的按住方向并发出释放，重连后重新计数；连接后 500ms 稳定期内已推住的摇杆只记录为按住不补计，回中后才重新计数；扳机仍走 gilrs 映射的 `ButtonPressed`，非摇杆轴不计；对外 `input:activity` 载荷仍只有时间戳与十进制总数。
 - 校验：`cargo test --lib` 83 项通过（新增摇杆滞回、反向切换顺序、双轴/双手柄独立、非摇杆轴忽略、断开释放与复位、500ms 稳定期、按钮回归等 8 项，替换原 2 项）；`npm run build` 绿。真机实测（2026-12-29，用户本人）：隔离配置目录启动 dev 实例（`FRANK_TAPPO_DEV_NO_HANDOFF=1`，不碰已安装 0.3.5 与计划任务），启动日志 `gamepad listener ready (1 connected)`，用户推动手柄摇杆后测试实例计数写入 32，用户确认「摇杆测试完了，计数正常」；测试结束后停 dev、删除隔离目录，已安装 0.3.5 仍在运行且设置哈希不变。
 - README 同步输入支持中的手柄规则。
+
+## 2026-12-29
+
+### 0.3.6 已发布（Windows 先行，macOS 稍后补传）
+
+- 功能（`46dcee8`）：创作页新增 8 步「创作引导」（准备 Aseprite / 准备画布 / 睁眼 head / 闭眼 head / 常态身体 / 左手拍击 / 右手拍击 / 导出并创建），带示例图、检查清单与 Aseprite 官网/源码链接，完成后直达导入页；角色页新增「管理」页签，列出导入的角色包，可重命名、删除（在用角色删除后切回默认角色）与导入新角色；导入页支持拖入 ZIP；游乐场补齐 Windows 140% 文本缩放等窄窗响应式布局。
+- 布局真机验证（2026-12-29）：隔离 dev 实例（`com.franktappo.devcheck`，以 `--force-device-scale-factor=2.1` 复现 140% 文本缩放，CSS 视口 756×539，与已安装 0.3.5 日志 `page scale 1.50 -> 2.10` 一致）：游乐场两列无页面滚动/横向溢出，教练 3 步目标与气泡均在视口内，点按/重置/图层/眨眼/角色切换正常；另测 1058×754（dsf 1.5）及 740/705/614/573/540/430 断点。极端 ~430px 宽时角色按钮/状态文字截断且教练气泡与目标重叠、≤470px 高需约 33px 纵向滚动，属已知 caveat，不影响 140% 主场景。验证结束后停 dev、删除隔离目录与日志；已安装 0.3.5 与计划任务未动。
+- 修复（`5a20724`）：手柄摇杆方向参与计数（滞回/斜推单计/反向释放/稳定期/断开清理），详见上一条。
+- 版本：`171f489` bump 0.3.5 → 0.3.6（`package.json`、`package-lock.json` 两处、`Cargo.toml`、`Cargo.lock` frank-tappo 块、`tauri.conf.json`、`settings.ts` `FALLBACK_VERSION` 六处核对）；`npm run build` 绿，`cargo test --lib` 83 passed（1 ignored）。
+- Windows 构建（带 `TAURI_SIGNING_PRIVATE_KEY`，`npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci`，exit 0）：`Frank.Tappo_0.3.6_x64-setup.exe` 2,904,646 B，SHA-256 `8bb2755eaa146c3b64e82de28cd5f96944d73c8b2369f2402df016c6907d91bc`，FileVersion/ProductVersion `0.3.6`；`.sig` 440 B，SHA-256 `2c9c34bc7b8e07607ec6f5f96427044af2053adc98ac0556be095d68b9395712`（key id `ae75c3cbb4a65169`，trusted comment `version:0.3.6`，与内嵌 updater 公钥一致）。
+- 发布：push main + tag `v0.3.6`（tag → `171f489`）；创建 Release id 501934559（tag `v0.3.6`），上传 `Frank.Tappo_0.3.6_x64-setup.exe` / `.sig` / `latest.json`（694 B，SHA-256 `8a86625f402022224c0351dd4df0e784abad96363f26022d6a9d5021e3e5f733`，仅 `windows-x86_64` 条目）/ 固定别名 `FrankTappo-windows-x64-setup.exe`，核对 GitHub digest 与本地一致后发布为 Latest；线上 `releases/latest/download/latest.json` 与本地逐字节一致。
+- 待办（macOS 侧）：构建 0.3.6 macOS 安装包（dmg + app.tar.gz + .sig），上传版本化资产与 `FrankTappo-macos-arm64.dmg` 固定别名，并把 `darwin-aarch64` 条目合并进 `latest.json` 覆盖上传；由于顶层 `version` 全局比较，补传前 macOS 0.3.5 检查更新会提示 target not found；README 的 macOS 0.3.6 安装包与哈希待补传后更新。
