@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use serde::Serialize;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition,
@@ -29,6 +29,8 @@ use user_skins::{
 
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
 static PET_CONTEXT_MENU_OPEN: AtomicBool = AtomicBool::new(false);
+static PET_CONTEXT_MENU_RIGHT_DOWNS: AtomicU64 = AtomicU64::new(0);
+static PET_CONTEXT_MENU_SWALLOW_DOWNS: AtomicU64 = AtomicU64::new(0);
 
 const PET_BASE_WIDTH: f64 = 392.0;
 const PET_BASE_HEIGHT: f64 = 392.0;
@@ -36,7 +38,6 @@ const PET_MARGIN: f64 = 24.0;
 
 #[derive(Default)]
 struct AppState {
-    click_through: AtomicBool,
     drag: Mutex<Option<PetDrag>>,
     scale_anchor: Mutex<Option<ScaleAnchor>>,
     canvas: Mutex<Option<CanvasGeometry>>,
@@ -1377,16 +1378,6 @@ fn set_opacity(app: AppHandle, opacity: f64) -> Result<settings::SettingsView, S
     Ok(view)
 }
 
-fn set_click_through_enabled(app: &AppHandle, enabled: bool) {
-    let state = app.state::<AppState>();
-    state.click_through.store(enabled, Ordering::Relaxed);
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_ignore_cursor_events(enabled);
-    }
-    let _ = app.emit("ui:click-through", enabled);
-    refresh_tray(app);
-}
-
 fn resolved_language(app: &AppHandle) -> &'static str {
     let state = app.state::<SettingsState>();
     let guard = state.0.lock().unwrap();
@@ -1396,16 +1387,9 @@ fn resolved_language(app: &AppHandle) -> &'static str {
 fn tray_labels(
     language: &str,
     visible: bool,
-) -> (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-) {
+) -> (&'static str, &'static str, &'static str, &'static str) {
     match language {
         "zh" => (
-            "点击穿透",
             if visible {
                 "隐藏桌宠"
             } else {
@@ -1416,7 +1400,6 @@ fn tray_labels(
             "退出",
         ),
         _ => (
-            "Click-through",
             if visible { "Hide pet" } else { "Show pet" },
             "Settings…",
             "Characters…",
@@ -1463,21 +1446,7 @@ fn pet_is_visible(app: &AppHandle) -> bool {
 
 fn build_tray_menu(app: &AppHandle, language: &str) -> tauri::Result<Menu<Wry>> {
     let visible = pet_is_visible(app);
-    let (click_through, show_hide, settings_label, characters_label, quit) =
-        tray_labels(language, visible);
-    let checked = app
-        .state::<AppState>()
-        .click_through
-        .load(Ordering::Relaxed);
-
-    let click_through_item = CheckMenuItem::with_id(
-        app,
-        "click_through",
-        click_through,
-        true,
-        checked,
-        None::<&str>,
-    )?;
+    let (show_hide, settings_label, characters_label, quit) = tray_labels(language, visible);
     let show_hide_item = MenuItem::with_id(app, "show_hide", show_hide, true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", settings_label, true, None::<&str>)?;
     let characters_item =
@@ -1488,7 +1457,6 @@ fn build_tray_menu(app: &AppHandle, language: &str) -> tauri::Result<Menu<Wry>> 
     Menu::with_items(
         app,
         &[
-            &click_through_item,
             &show_hide_item,
             &settings_item,
             &characters_item,
@@ -1740,19 +1708,49 @@ async fn pick_skin_package(
     }
 }
 
+pub(crate) fn note_right_button_down() {
+    PET_CONTEXT_MENU_RIGHT_DOWNS.fetch_add(1, Ordering::Relaxed);
+    if PET_CONTEXT_MENU_OPEN.load(Ordering::Acquire) {
+        #[cfg(target_os = "windows")]
+        windows_pet::dismiss_context_menu();
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn pet_context_menu_is_open() -> bool {
+    PET_CONTEXT_MENU_OPEN.load(Ordering::Acquire)
+}
+
 #[tauri::command]
 async fn show_pet_context_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let right_downs = PET_CONTEXT_MENU_RIGHT_DOWNS.load(Ordering::Relaxed);
+    let swallow = PET_CONTEXT_MENU_SWALLOW_DOWNS.swap(0, Ordering::AcqRel);
+    if swallow != 0 && right_downs <= swallow {
+        return Ok(());
+    }
     if PET_CONTEXT_MENU_OPEN
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
         return Ok(());
     }
+    let open_downs = PET_CONTEXT_MENU_RIGHT_DOWNS.load(Ordering::Relaxed);
     let language = resolved_language(&app);
     let result = build_tray_menu(&app, language)
         .map_err(|error| error.to_string())
         .and_then(|menu| window.popup_menu(&menu).map_err(|error| error.to_string()));
     PET_CONTEXT_MENU_OPEN.store(false, Ordering::Release);
+    #[cfg(target_os = "windows")]
+    windows_pet::finish_context_menu_activation();
+    let after_downs = PET_CONTEXT_MENU_RIGHT_DOWNS.load(Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    let dismissed_by_right = after_downs > open_downs || windows_pet::right_button_down();
+    #[cfg(not(target_os = "windows"))]
+    let dismissed_by_right = after_downs > open_downs;
+    if dismissed_by_right {
+        let downs = after_downs.max(open_downs.saturating_add(1));
+        PET_CONTEXT_MENU_SWALLOW_DOWNS.store(downs, Ordering::Release);
+    }
     result
 }
 
@@ -1917,13 +1915,6 @@ async fn focus_pet(app: AppHandle) -> Result<(), String> {
     if cfg!(target_os = "windows") {
         return Ok(());
     }
-    if app
-        .state::<AppState>()
-        .click_through
-        .load(Ordering::Relaxed)
-    {
-        return Ok(());
-    }
     if let Some(window) = app.get_webview_window("main") {
         if window.is_visible().map_err(|error| error.to_string())?
             && !window.is_focused().map_err(|error| error.to_string())?
@@ -2068,13 +2059,6 @@ pub fn run() {
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "click_through" => {
-                        let enabled = !app
-                            .state::<AppState>()
-                            .click_through
-                            .load(Ordering::Relaxed);
-                        set_click_through_enabled(app, enabled);
-                    }
                     "show_hide" => {
                         if let Err(error) = set_pet_hidden_state(app, pet_is_visible(app)) {
                             log_line(&format!(
@@ -2238,17 +2222,17 @@ mod tray_tests {
     #[test]
     fn visibility_item_describes_the_next_action_in_each_language() {
         for (language, visible, expected) in [
-            ("zh", true, ("点击穿透", "隐藏桌宠", "设置…", "角色…", "退出")),
-            ("zh", false, ("点击穿透", "显示桌宠", "设置…", "角色…", "退出")),
+            ("zh", true, ("隐藏桌宠", "设置…", "角色…", "退出")),
+            ("zh", false, ("显示桌宠", "设置…", "角色…", "退出")),
             (
                 "en",
                 true,
-                ("Click-through", "Hide pet", "Settings…", "Characters…", "Quit"),
+                ("Hide pet", "Settings…", "Characters…", "Quit"),
             ),
             (
                 "en",
                 false,
-                ("Click-through", "Show pet", "Settings…", "Characters…", "Quit"),
+                ("Show pet", "Settings…", "Characters…", "Quit"),
             ),
         ] {
             assert_eq!(tray_labels(language, visible), expected);

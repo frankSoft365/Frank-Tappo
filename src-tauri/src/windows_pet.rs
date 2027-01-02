@@ -2,8 +2,8 @@ use tauri::{PhysicalPosition, PhysicalSize};
 
 #[cfg(target_os = "windows")]
 pub use native::{
-    apply_canvas, begin_drag, hide_overlay, install, is_region_hidden, place_overlay, show_overlay,
-    PetFrame,
+    apply_canvas, begin_drag, dismiss_context_menu, finish_context_menu_activation, hide_overlay,
+    install, is_region_hidden, place_overlay, right_button_down, show_overlay, PetFrame,
 };
 
 /// The clip the overlay must carry right now. While the pet is hidden that is an
@@ -51,16 +51,19 @@ mod native {
         System::Threading::GetCurrentThreadId,
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RBUTTON},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
-                EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+                EVENT_SYSTEM_FOREGROUND, EndMenu, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
                 GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-                GetWindowThreadProcessId, IsWindow, IsWindowVisible, MA_ACTIVATE, MA_NOACTIVATE,
-                PostMessageW, SC_MINIMIZE, SW_HIDE, SetForegroundWindow, SetWindowLongPtrW,
-                SetWindowPos, ShowWindow, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINEVENT_OUTOFCONTEXT,
-                WM_ACTIVATE, WM_APP, WM_MOUSEACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT,
-                WM_SHOWWINDOW, WM_STYLECHANGING, WM_SYSCOMMAND, WS_CAPTION, WS_EX_NOACTIVATE,
+                GetWindowThreadProcessId, IsWindow, IsWindowVisible, KillTimer, MA_ACTIVATE,
+                MA_NOACTIVATE, PostMessageW, SC_MINIMIZE, SW_HIDE, SetForegroundWindow,
+                SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow, STYLESTRUCT,
+                SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+                SWP_SHOWWINDOW, WINEVENT_OUTOFCONTEXT, WM_ACTIVATE, WM_APP, WM_MOUSEACTIVATE,
+                WM_NCACTIVATE, WM_NCDESTROY, WM_NCPAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
+                WM_SHOWWINDOW, WM_STYLECHANGING, WM_SYSCOMMAND, WM_TIMER, WS_CAPTION,
+                WS_EX_NOACTIVATE,
             },
         },
     };
@@ -71,6 +74,9 @@ mod native {
     const PET_SUBCLASS_DATA: usize = 1;
     const REFRESH_FRAME: u32 = WM_APP + 1;
     const RESTORE_FOCUS: u32 = WM_APP + 2;
+    const DISMISS_CONTEXT_MENU: u32 = WM_APP + 3;
+    const FINISH_CONTEXT_MENU: u32 = WM_APP + 4;
+    const MENU_FOCUS_TIMER: usize = 0x46544D31;
     static REGION: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
     /// Set while "hide pet" clips the overlay away. The window keeps WS_VISIBLE so
     /// its taskbar button survives, and `REGION` keeps the sprite rect untouched so
@@ -79,6 +85,8 @@ mod native {
     static PET_HWND: AtomicIsize = AtomicIsize::new(0);
     static LAST_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
     static FG_HOOK: AtomicIsize = AtomicIsize::new(0);
+    static RIGHT_CLICK_ACTIVATION: AtomicBool = AtomicBool::new(false);
+    static DEFERRED_RIGHT_BOUNCE: AtomicBool = AtomicBool::new(false);
 
     /// The pet's painted rectangle in physical screen coordinates. The overlay
     /// window itself never moves; only the clip region defined by this rect
@@ -286,6 +294,30 @@ mod native {
         crate::log_line(&format!("[focus] activate prev={previous:#x} bounced={bounced}"));
     }
 
+    fn bounce_if_pet_foreground(hwnd: HWND) {
+        if unsafe { GetForegroundWindow() } == hwnd {
+            bounce_foreground(hwnd);
+        }
+    }
+
+    pub fn dismiss_context_menu() {
+        let hwnd = PET_HWND.load(Ordering::Acquire) as HWND;
+        if !hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0 {
+            unsafe { PostMessageW(hwnd, DISMISS_CONTEXT_MENU, 0, 0) };
+        }
+    }
+
+    pub fn finish_context_menu_activation() {
+        let hwnd = PET_HWND.load(Ordering::Acquire) as HWND;
+        if !hwnd.is_null() && unsafe { IsWindow(hwnd) } != 0 {
+            unsafe { PostMessageW(hwnd, FINISH_CONTEXT_MENU, 0, 0) };
+        }
+    }
+
+    pub fn right_button_down() -> bool {
+        unsafe { (GetAsyncKeyState(VK_RBUTTON as i32) as u16 & 0x8000) != 0 }
+    }
+
     /// Only the installed pet overlay is region-managed: the settings webview (and
     /// a webview in a unit test) has no sprite to reveal, so hiding it must stay on
     /// the plain `SW_HIDE` path instead of leaving a live, click-catching window.
@@ -477,6 +509,9 @@ mod native {
             *REGION.lock().unwrap() = None;
             HIDDEN.store(false, Ordering::Relaxed);
             PET_HWND.store(0, Ordering::Relaxed);
+            RIGHT_CLICK_ACTIVATION.store(false, Ordering::Relaxed);
+            DEFERRED_RIGHT_BOUNCE.store(false, Ordering::Relaxed);
+            unsafe { KillTimer(hwnd, MENU_FOCUS_TIMER) };
             let hook = FG_HOOK.swap(0, Ordering::Relaxed);
             if hook != 0 {
                 unsafe { UnhookWinEvent(hook as HWINEVENTHOOK) };
@@ -526,7 +561,18 @@ mod native {
         // drops the press before the webview sees it; letting the overlay
         // activate for that one case keeps the pointerdown alive, and the
         // deferred WM_ACTIVATE bounce below hands the foreground straight back.
+        // A right click opens the native tray menu, which needs the overlay to
+        // stay foreground until the menu closes, so its bounce is deferred.
         if message == WM_MOUSEACTIVATE && data == PET_SUBCLASS_DATA {
+            let click_message = ((lparam as usize >> 16) & 0xFFFF) as u32;
+            let right_click = matches!(click_message, WM_RBUTTONDOWN | WM_RBUTTONDBLCLK);
+            if right_click {
+                if unsafe { GetForegroundWindow() } != hwnd {
+                    RIGHT_CLICK_ACTIVATION.store(true, Ordering::Release);
+                }
+            } else {
+                RIGHT_CLICK_ACTIVATION.store(false, Ordering::Release);
+            }
             return if foreground_shares_our_thread() {
                 MA_ACTIVATE as LRESULT
             } else {
@@ -539,12 +585,46 @@ mod native {
         // clicks activate the overlay too (see above) and are bounced the same
         // way. The bounce is posted, never synchronous: SetForegroundWindow
         // inside WM_ACTIVATE cancels the mouse press that asked for the
-        // activation.
+        // activation. Right-click menu activation keeps the foreground until
+        // the menu closes so outside clicks dismiss it normally.
         if message == WM_ACTIVATE && data == PET_SUBCLASS_DATA && (wparam & 0xFFFF) != 0 {
-            unsafe { PostMessageW(hwnd, RESTORE_FOCUS, 0, 0) };
+            let right_click = RIGHT_CLICK_ACTIVATION.swap(false, Ordering::AcqRel);
+            if right_click
+                || DEFERRED_RIGHT_BOUNCE.load(Ordering::Acquire)
+                || crate::pet_context_menu_is_open()
+            {
+                DEFERRED_RIGHT_BOUNCE.store(true, Ordering::Release);
+                unsafe { SetTimer(hwnd, MENU_FOCUS_TIMER, 1500, None) };
+            } else {
+                DEFERRED_RIGHT_BOUNCE.store(false, Ordering::Release);
+                unsafe { KillTimer(hwnd, MENU_FOCUS_TIMER) };
+                unsafe { PostMessageW(hwnd, RESTORE_FOCUS, 0, 0) };
+            }
         }
         if message == RESTORE_FOCUS && data == PET_SUBCLASS_DATA {
             bounce_foreground(hwnd);
+            return 0;
+        }
+        if message == FINISH_CONTEXT_MENU && data == PET_SUBCLASS_DATA {
+            RIGHT_CLICK_ACTIVATION.store(false, Ordering::Release);
+            unsafe { KillTimer(hwnd, MENU_FOCUS_TIMER) };
+            if DEFERRED_RIGHT_BOUNCE.swap(false, Ordering::AcqRel) {
+                bounce_if_pet_foreground(hwnd);
+            }
+            return 0;
+        }
+        if message == DISMISS_CONTEXT_MENU && data == PET_SUBCLASS_DATA {
+            unsafe { EndMenu() };
+            return 0;
+        }
+        if message == WM_TIMER && wparam == MENU_FOCUS_TIMER && data == PET_SUBCLASS_DATA {
+            if DEFERRED_RIGHT_BOUNCE.load(Ordering::Acquire)
+                && !crate::pet_context_menu_is_open()
+            {
+                DEFERRED_RIGHT_BOUNCE.store(false, Ordering::Release);
+                unsafe { KillTimer(hwnd, MENU_FOCUS_TIMER) };
+                bounce_if_pet_foreground(hwnd);
+            }
             return 0;
         }
         if message == WM_STYLECHANGING && lparam != 0 {

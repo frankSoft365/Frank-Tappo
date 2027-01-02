@@ -11,16 +11,6 @@ body {
   overflow: hidden;
   -webkit-user-select: none;
   user-select: none;
-  cursor: grab;
-}
-
-body:active {
-  cursor: grabbing;
-}
-
-html.drag-disabled,
-html.drag-disabled body,
-html.drag-disabled body:active {
   cursor: default;
 }
 
@@ -313,8 +303,7 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
   background: #e5484d;
 }
 
-#banner,
-#badge {
+#banner {
   zoom: var(--overlay-zoom, 1);
 }
 
@@ -356,24 +345,10 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
   color: #fff4ec;
   font-family: inherit;
   font-size: 11px;
-  cursor: pointer;
 }
 
 #banner button:hover {
   background: #5f4c45;
-}
-
-#badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(74, 59, 54, 0.78);
-  color: #fff4ec;
-  font-size: 9px;
-  pointer-events: none;
 }
 
 /* Dev-build watermark; zoom keeps it readable at every pet scale. Hidden in release. */
@@ -418,11 +393,6 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
   font-size: 9px;
 }
 
-.compact-canvas #badge {
-  padding: 3px 5px;
-  font-size: 8px;
-}
-
 @media (max-width: 200px) {
   #banner {
     top: 4px;
@@ -441,10 +411,5 @@ html[data-skin-format="1"][data-skin-animated="1"][data-layer-body3="1"] #stage[
     padding: 4px 6px;
     border-radius: 6px;
     font-size: 9px;
-  }
-
-  #badge {
-    padding: 3px 5px;
-    font-size: 8px;
   }
 }

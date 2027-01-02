@@ -710,6 +710,9 @@ mod platform {
                     CGEventTapEnable(tap, true);
                 }
             } else if !event.is_null() {
+                if event_type == EVENT_RIGHT_MOUSE_DOWN {
+                    crate::note_right_button_down();
+                }
                 let presses = context.input.lock().unwrap().presses(event_type, event);
                 for _ in 0..presses {
                     emit_activity(&context.app);
@@ -1082,9 +1085,11 @@ mod platform {
                             }
                             RIM_TYPEMOUSE => {
                                 let mouse = raw.data.mouse;
-                                for signal in
-                                    sink.presses.mouse(mouse.Anonymous.Anonymous.usButtonFlags)
-                                {
+                                let flags = mouse.Anonymous.Anonymous.usButtonFlags;
+                                if flags & 0x0004 != 0 {
+                                    crate::note_right_button_down();
+                                }
+                                for signal in sink.presses.mouse(flags) {
                                     dispatch(&sink.app, signal);
                                 }
                             }

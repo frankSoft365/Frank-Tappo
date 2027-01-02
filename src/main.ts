@@ -24,7 +24,6 @@ const accessoryOverride = new URLSearchParams(location.search).get("accessory");
 
 const banner = document.querySelector<HTMLElement>("#banner")!;
 const bannerBtn = document.querySelector<HTMLButtonElement>("#banner-btn")!;
-const badge = document.querySelector<HTMLElement>("#badge")!;
 const settingsToggle = document.querySelector<HTMLButtonElement>("#settings-toggle")!;
 
 let permissionTimer: number | undefined;
@@ -452,7 +451,7 @@ if (isTauri) {
   }
 
   function healPetCanvas() {
-    if (overlayDrag || overlaySync || drag || !badge.hidden) return;
+    if (overlayDrag || overlaySync || drag) return;
     if (!document.documentElement.classList.contains("windows-canvas")) return;
     if (
       Math.abs(canvasPainted.x - canvasView.offset.x) > 0.5 ||
@@ -484,7 +483,6 @@ if (isTauri) {
       dragDisabled ||
       drag ||
       overlayDrag ||
-      !badge.hidden ||
       !(event.target instanceof HTMLElement) ||
       !event.target.hasAttribute("data-pet-drag-region")
     ) return;
@@ -601,7 +599,7 @@ if (isTauri) {
   // Overlay windows span the whole work area, so focus follows the pet canvas
   // itself rather than the page: hovering other apps must not steal their focus.
   pet.addEventListener("pointerenter", () => {
-    if (!badge.hidden || focusRequest) return;
+    if (focusRequest) return;
     focusRequest = invoke<void>("focus_pet")
       .catch((error) => {
         console.warn("failed to focus pet window", error);
@@ -609,14 +607,6 @@ if (isTauri) {
       .finally(() => {
         focusRequest = undefined;
       });
-  });
-
-  listen<boolean>("ui:click-through", (event) => {
-    badge.hidden = !event.payload;
-    if (event.payload) {
-      finishDrag(null);
-      finishOverlayDrag();
-    }
   });
 
   bannerBtn.addEventListener("click", () => {
