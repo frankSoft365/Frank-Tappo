@@ -28,6 +28,7 @@ use user_skins::{
 };
 
 static LISTENER_STARTED: AtomicBool = AtomicBool::new(false);
+static PET_CONTEXT_MENU_OPEN: AtomicBool = AtomicBool::new(false);
 
 const PET_BASE_WIDTH: f64 = 392.0;
 const PET_BASE_HEIGHT: f64 = 392.0;
@@ -1741,9 +1742,18 @@ async fn pick_skin_package(
 
 #[tauri::command]
 async fn show_pet_context_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    if PET_CONTEXT_MENU_OPEN
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Ok(());
+    }
     let language = resolved_language(&app);
-    let menu = build_tray_menu(&app, language).map_err(|error| error.to_string())?;
-    window.popup_menu(&menu).map_err(|error| error.to_string())
+    let result = build_tray_menu(&app, language)
+        .map_err(|error| error.to_string())
+        .and_then(|menu| window.popup_menu(&menu).map_err(|error| error.to_string()));
+    PET_CONTEXT_MENU_OPEN.store(false, Ordering::Release);
+    result
 }
 
 #[tauri::command]
