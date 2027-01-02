@@ -697,3 +697,15 @@
 - 线上复核：`releases/latest/download/latest.json` 初次命中 CDN 旧缓存（694 B），随后带 cache-buster 及再次直连下载均与本地 1,297 B 清单逐字节一致（双平台条目齐全）；`releases/latest/download/FrankTappo-macos-arm64.dmg` 下载 5,555,649 B、SHA-256 `5a776879…` 与本地构建逐字节一致。GitHub Release 资产直链存在 CDN 缓存滞后，验证以 API octet-stream 或 cache-buster 为准。
 - 文档同步：README 下载表去掉「0.3.6 补传前先用 0.3.5」括注、固定链接说明改为双平台均 0.3.6、0.3.6 更新节与 Apple Silicon 节补上 macOS 安装包大小/哈希并恢复在线更新说明。
 - 边界：`site/` 保持未跟踪未改动；未替换 `/Applications/Frank Tappo.app`；dev 链保持关闭。0.3.3–0.3.5 用户设置页「检查更新」自此双平台可用。
+
+## 2027-01-02
+
+### 0.3.7 已发布（Windows；macOS 稍后补传）
+
+- 验收与修复：用户实鼠验收确认四项改动无问题——桌宠右键菜单与托盘同款且再次右键关闭、不重复叠加；「更多」窗口在前台时右键桌宠可正常弹出菜单并在关闭后恢复原前台；桌宠窗口默认箭头指针、仅计数板「更多」按钮为小手；双平台删除点击穿透（托盘开关、状态徽标与前端入口）。修复提交：`d1f69c5`（Windows 导入角色包恢复）、`b5b0b79`（右键打开桌宠菜单）、`785a65e`（右键菜单防重叠）、`3ce444c`（右键菜单细化与移除点击穿透）；版本提交 `c94be13` bump 0.3.6 → 0.3.7（六处版本核对）。因远端 `main` 已有 Mac 侧 0.3.6 文档提交 `8a9f5f4`/`4de6541`，本地修复提交 rebase 到 `origin/main` 之上后推送（`4de6541..c94be13`）并推送 tag `v0.3.7`（tag → `c94be13`）。
+- 测试：`npm run build` 绿；`cargo test --lib --target x86_64-pc-windows-msvc` 83 passed, 0 failed, 1 ignored（`user_skins::tests::plans_a_real_draft_folder`）。
+- Windows 构建（带 `TAURI_SIGNING_PRIVATE_KEY`，`npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis --ci`，exit 0）：`Frank.Tappo_0.3.7_x64-setup.exe` 2,918,173 B，SHA-256 `ba2950bd88630f53cf2c9554a9294eb48f14fd9a6a78b30835632fdf01155b33`；`.sig` 440 B，SHA-256 `8d83a9cf341709c0d6018e91554d3a6d7de1825300e2e763920c09c931470bd2`（key id `ae75c3cbb4a65169`，trusted comment `timestamp:1798901435 file:Frank Tappo_0.3.7_x64-setup.exe version:0.3.7`，与内嵌 updater 公钥一致）。本机已替换为 0.3.7 安装版并运行，日志 `session start | Frank Tappo 0.3.7 | windows-x86_64 ... elevated=true`，计数与设置保留。
+- 发布：创建 Release id `507731869`（tag `v0.3.7`，name `v0.3.7 — Windows 角色导入修复 · 右键菜单 · 交互清理`），上传 4 个资产并核对 GitHub digest 与本地一致后发布为 Latest：`Frank.Tappo_0.3.7_x64-setup.exe`（`sha256:ba2950bd…`）、`Frank.Tappo_0.3.7_x64-setup.exe.sig`（`sha256:8d83a9cf…`）、固定别名 `FrankTappo-windows-x64-setup.exe`（同 exe 哈希）、`latest.json`（694 B，SHA-256 `68abebf576b6104bc9b0c24be187aa2603f53057e41e47cfdc7569e8ded63bb4`，仅 `windows-x86_64` 条目，资产 URL 使用 GitHub 规范化的点号名 `Frank.Tappo_0.3.7_x64-setup.exe`）。Release：<https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.7>。
+- 线上验证：`API releases/latest` 返回 tag `v0.3.7`、draft=false、prerelease=false，4 资产 digest 与本地/上传回执一致；通过 API asset 完整下载 `latest.json` 与 `.sig` 逐字节哈希匹配（exe 与固定别名因本地网络极慢未完整下载，以 Release API digest、上传回执与本地构建哈希三方一致核对）；公共 `HEAD` `releases/latest/download/latest.json` 与 `releases/latest/download/FrankTappo-windows-x64-setup.exe` 均 302 → 302 → 200。0.3.3–0.3.6 Windows 用户可直接在设置页在线更新到 0.3.7。
+- 待办（macOS 侧）：构建 0.3.7 macOS 安装包（dmg + app.tar.gz + .sig），上传版本化资产与 `FrankTappo-macos-arm64.dmg` 固定别名，并把 `darwin-aarch64` 条目合并进 `latest.json` 覆盖上传；补传前 macOS 0.3.6 的在线更新检查会提示 target not found。README 下载表 macOS 链接暂直连 v0.3.6 固定别名并注明 0.3.7 稍后补传。
+- 文档同步：README 新增 0.3.7 更新节，更新 Windows 安装包与哈希、Apple Silicon 安装包现状、已知限制（latest.json 当前仅 Windows 条目）；本记录随 docs 提交推送。`site/` 保持未跟踪未改动；发布用临时文件与 GitHub 认证头文件已清理。
