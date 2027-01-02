@@ -1740,6 +1740,13 @@ async fn pick_skin_package(
 }
 
 #[tauri::command]
+async fn show_pet_context_menu(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    let language = resolved_language(&app);
+    let menu = build_tray_menu(&app, language).map_err(|error| error.to_string())?;
+    window.popup_menu(&menu).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
 }
@@ -2157,6 +2164,7 @@ pub fn run() {
             inspect_user_skin_package,
             read_dropped_package,
             pick_skin_package,
+            show_pet_context_menu,
             list_user_skins,
             rename_user_skin,
             delete_user_skin,

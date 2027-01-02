@@ -171,6 +171,15 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+if (isTauri) {
+  window.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    void invoke("show_pet_context_menu").catch((error) =>
+      console.warn("failed to open pet context menu", error),
+    );
+  });
+}
+
 settingsToggle.addEventListener("mousedown", (event) => event.stopPropagation());
 settingsToggle.addEventListener("click", async () => {
   if (!isTauri) {
