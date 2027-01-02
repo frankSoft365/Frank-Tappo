@@ -10,10 +10,10 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| macOS 12+（Apple Silicon） | [FrankTappo-macos-arm64.dmg](https://github.com/frankSoft365/Frank-Tappo/releases/download/v0.3.6/FrankTappo-macos-arm64.dmg)（macOS 0.3.7 补传前请先使用 v0.3.6 安装包） |
+| macOS 12+（Apple Silicon） | [FrankTappo-macos-arm64.dmg](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-macos-arm64.dmg) |
 | Windows 10/11 x64 | [FrankTappo-windows-x64-setup.exe](https://github.com/frankSoft365/Frank-Tappo/releases/latest/download/FrankTappo-windows-x64-setup.exe) |
 
-链接固定指向最新版本（Windows 当前 0.3.7；macOS 0.3.7 安装包稍后补传，当前仍为 0.3.6），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
+链接固定指向最新版本（当前双平台均为 0.3.7），也可以从 [Releases](https://github.com/frankSoft365/Frank-Tappo/releases/latest) 或[下载页](https://frank-tappo-mbsdnguf5si.qoder.zone) 获取。
 
 ### 安装
 
@@ -34,7 +34,7 @@
 - 修复：右键点击桌宠打开与托盘一致的菜单，不再出现浏览器默认菜单；再次右键即可关闭菜单，连续右键不会重复弹出或叠加菜单；「更多」窗口在前台时也能正常右键打开；菜单关闭后恢复原来的前台窗口。
 - 调整：桌宠窗口的鼠标指针改为始终默认箭头样式，仅计数板上的「更多」按钮显示小手。
 - 移除：双平台删除点击穿透功能——托盘菜单不再提供该开关，桌宠状态徽标及相关前端入口同步移除。
-- macOS 安装包：0.3.7 稍后由 Mac 侧构建并补传（当前 macOS 最新为 0.3.6）。
+- macOS 安装包：`Frank.Tappo_0.3.7_aarch64.dmg`（5,569,829 字节，SHA-256 `1ac692964baf78ea16c2cecc0ba8f1a8acbeccb64cb5351d8f6a03c49d426b0a`）；应用内更新包 `Frank.Tappo_0.3.7_aarch64.app.tar.gz`（4,518,504 字节，SHA-256 `82820f56d1eb56e275ce51984a285bd0b6c6516b45c47bc2a8c14c0f2d18a971`）。0.3.3–0.3.6 用户可直接在设置页应用内更新到本版。
 - Windows 安装包：`Frank.Tappo_0.3.7_x64-setup.exe`（NSIS，2,918,173 字节，SHA-256 `ba2950bd88630f53cf2c9554a9294eb48f14fd9a6a78b30835632fdf01155b33`）。0.3.3–0.3.6 用户可直接在设置页应用内更新到本版。
 
 ## 0.3.6 更新
@@ -123,9 +123,9 @@
 
 ### Apple Silicon Mac
 
-- 安装包（macOS 最新 0.3.6，0.3.7 稍后补传）：`Frank.Tappo_0.3.6_aarch64.dmg`（5,555,649 字节，SHA-256 `5a776879634dd3d78be84c7f03691858fd3674fa526584c8ed17778e8d98adc2`），仅适用于 M 系列芯片 Mac。
-- GitHub Release（macOS 当前可用）：[v0.3.6](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.6)（GitHub 展示资产名时会把空格规范成点号）。
-- 从 0.3.2 及更早升级：那一代没有更新插件，需手动安装一次 0.3.3 或更新版本；之后设置页「检查更新」即可在线升级。0.3.3–0.3.5 用户可直接在设置页在线更新到 0.3.6。0.3.7 的 macOS 安装包补传并合并清单后恢复在线更新；补传前 macOS 0.3.6 的「检查更新」会提示 target not found。
+- 安装包（macOS 最新 0.3.7）：`Frank.Tappo_0.3.7_aarch64.dmg`（5,569,829 字节，SHA-256 `1ac692964baf78ea16c2cecc0ba8f1a8acbeccb64cb5351d8f6a03c49d426b0a`），仅适用于 M 系列芯片 Mac。
+- GitHub Release（macOS 当前可用）：[v0.3.7](https://github.com/frankSoft365/Frank-Tappo/releases/tag/v0.3.7)（GitHub 展示资产名时会把空格规范成点号）。
+- 从 0.3.2 及更早升级：那一代没有更新插件，需手动安装一次 0.3.3 或更新版本；之后设置页「检查更新」即可在线升级。0.3.3–0.3.6 用户可直接在设置页在线更新到 0.3.7。
 - 打开DMG，将应用拖到“应用程序”后启动。首次使用在系统设置的“隐私与安全性 → 输入监控”中允许Frank Tappo，然后从托盘退出并重新打开。
 - 当前使用Apple Development开发签名，未做Developer ID分发签名或Apple公证。本机实测：给解包后的应用加上 `com.apple.quarantine` 再评估，`spctl -a -t exec` 直接返回 `rejected`（普通打开和右键打开两种上下文都是），所以别的Mac上“仍要打开”流程不一定出现。确认安装包来自可信来源后，先拖进“应用程序”，再执行 `xattr -dr com.apple.quarantine "/Applications/Frank Tappo.app"` 去掉隔离属性即可正常启动；不要关闭系统安全检查，也不要长期跳过签名校验。
 - 不要同时运行开发实例和安装版，两者共享同一设置与累计计数文件。退出应使用托盘“退出”，保证最后的计数保存。
@@ -263,7 +263,7 @@ PRD.md                     产品需求文档
 - Windows 全窗口计数依赖登录计划任务静默提权：首次启动需在一次 UAC 中授权创建该任务，之后每次启动自动以管理员权限静默接管；计划任务对当前用户可见、可随时删除。取消授权则本次以普通权限运行（管理员权限窗口里的点击不计），下次启动自动重试。升级或移动安装位置后需重启一次应用以重建任务。
 - Windows 隐藏桌宠后，窗口仍出现在任务栏与 Alt+Tab 列表（缩略图为空白）：这是为保留任务栏图标而做的取舍。
 - 皮肤包 license TODO：xigerika 包剩 1 条 license fail（原画来源与再分发权限待确认），等素材归位与 manifest 三条口径拍板。
-- 应用内更新自 0.3.3 起提供；macOS 的 0.3.3 → 0.3.4 在线更新闭环已于 2026-12-09 真机验证通过（设置页检查 → 一键更新 → 自动重启为 0.3.4）。0.3.6 的 `latest.json` 已包含 `darwin-aarch64` 与 `windows-x86_64` 双平台条目并逐字节线上复核，0.3.3–0.3.5 用户双平台均可直接在设置页在线更新到 0.3.6。0.3.7 的 `latest.json` 目前包含 `windows-x86_64` 条目，`darwin-aarch64` 条目待 Mac 侧补传 0.3.7 构建后合并；补传前 macOS 0.3.6 的在线更新检查会提示 target not found。
+- 应用内更新自 0.3.3 起提供；macOS 的 0.3.3 → 0.3.4 在线更新闭环已于 2026-12-09 真机验证通过（设置页检查 → 一键更新 → 自动重启为 0.3.4）。0.3.7 的 `latest.json` 已包含 `darwin-aarch64` 与 `windows-x86_64` 双平台条目并逐字节线上复核，0.3.3–0.3.6 用户双平台均可直接在设置页在线更新到 0.3.7。
 - 空闲 CPU 优化仍在待办（M1 首要项）。
 
 ## 隐私约定（不可妥协）
