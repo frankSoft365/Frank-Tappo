@@ -84,6 +84,7 @@ const messages: Record<Language, Record<string, string>> = {
     "settings.create.err.eyes": "睁眼和闭眼图层完全一样。",
     "settings.create.err.large": "图层画布太大（最长边 2048 px）。",
     "settings.create.err.read": "读取这个文件失败，请重试。",
+    "settings.create.err.pick": "无法打开文件选择窗口，请重试。",
     "settings.create.err.generic": "创建失败，请重试。",
     "create.mode.label": "创作方式",
     "create.mode.guide": "创作引导",
@@ -343,6 +344,7 @@ const messages: Record<Language, Record<string, string>> = {
     "settings.create.err.eyes": "The open- and closed-eye layers are identical.",
     "settings.create.err.large": "A layer canvas is too large (2048 px max side).",
     "settings.create.err.read": "Couldn't read that file. Try again.",
+    "settings.create.err.pick": "Couldn't open the file picker. Try again.",
     "settings.create.err.generic": "Couldn't create the character. Try again.",
     "create.mode.label": "Creation mode",
     "create.mode.guide": "Creation guide",
@@ -529,8 +531,23 @@ const messages: Record<Language, Record<string, string>> = {
   },
 };
 
+// Windows drags from Explorer cannot reach the elevated app, so its copy only
+// mentions clicking; macOS keeps the shared drag wording above.
+const windowsMessages: Record<Language, Record<string, string>> = {
+  zh: {
+    "settings.create.importHint": "点击导入 ZIP",
+    "create.guide.step.export.note": "打包方法：六张 PNG 放进同一个文件夹 → 压缩成 ZIP → 点「完成」后在导入页选择",
+  },
+  en: {
+    "settings.create.importHint": "Click to import a ZIP",
+    "create.guide.step.export.note": "To package: put all six PNGs in one folder → compress it into a ZIP → click Finish, then choose it on the import page",
+  },
+};
+const isWindows = typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
+
 export function translate(language: Language, key: string): string {
-  return messages[language][key] ?? key;
+  const windows = isWindows ? windowsMessages[language][key] : undefined;
+  return windows ?? messages[language][key] ?? key;
 }
 
 export function applyTranslations(root: ParentNode, language: Language) {

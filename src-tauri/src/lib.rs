@@ -4,6 +4,8 @@ mod permissions;
 mod settings;
 mod user_skins;
 #[cfg(target_os = "windows")]
+mod file_dialog;
+#[cfg(target_os = "windows")]
 mod elevation;
 #[cfg(any(target_os = "windows", test))]
 mod windows_pet;
@@ -1709,6 +1711,35 @@ fn open_external_url(url: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn pick_skin_package(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let title = match resolved_language(&app) {
+            "zh" => "选择角色包",
+            _ => "Select skin package",
+        };
+        let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+        app.run_on_main_thread(move || {
+            let _ = tx.send(file_dialog::pick_zip(owner, title));
+        })
+        .map_err(|error| error.to_string())?;
+        let received = tauri::async_runtime::spawn_blocking(move || rx.recv().ok())
+            .await
+            .map_err(|error| error.to_string())?;
+        return received.unwrap_or_else(|| Err("dialog_closed".to_string()));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, window);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     app.exit(0);
 }
@@ -1794,24 +1825,33 @@ fn settings_initial_size(app: &AppHandle) -> LogicalSize<f64> {
     LogicalSize::new(width, height)
 }
 
-fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+fn build_settings_window(
+    app: &AppHandle,
+    visible: bool,
+    initial_page: Option<&str>,
+) -> tauri::Result<WebviewWindow> {
     let language = resolved_language(app);
     let size = settings_initial_size(app);
-    let window =
-        WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-            .title(settings_window_title(language))
-            .inner_size(size.width, size.height)
-            .resizable(false)
-            .decorations(false)
-            .transparent(true)
-            // Without this Windows keeps the DWM shadow insets: the client is
-            // shrunk by the native frame ring and DWM paints it as a white
-            // border. The pet window already runs shadowless for the same reason.
-            .shadow(false)
-            .skip_taskbar(true)
-            .visible(false)
-            .center()
-            .build()?;
+    let page = initial_page
+        .filter(|page| matches!(*page, "general" | "characters" | "create" | "playground"));
+    let url = match page {
+        Some(page) => WebviewUrl::App(format!("settings.html?page={page}").into()),
+        None => WebviewUrl::App("settings.html".into()),
+    };
+    let window = WebviewWindowBuilder::new(app, "settings", url)
+        .title(settings_window_title(language))
+        .inner_size(size.width, size.height)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        // Without this Windows keeps the DWM shadow insets: the client is
+        // shrunk by the native frame ring and DWM paints it as a white
+        // border. The pet window already runs shadowless for the same reason.
+        .shadow(false)
+        .skip_taskbar(true)
+        .visible(visible)
+        .center()
+        .build()?;
     #[cfg(target_os = "windows")]
     windows_pet::install(&window, false)?;
     let handle = window.clone();
@@ -1824,23 +1864,32 @@ fn build_settings_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(window)
 }
 
-fn open_settings_window(app: &AppHandle, page: Option<&str>) {
+fn open_settings_window_on_main(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
     let page = page.unwrap_or("characters");
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.show();
         let _ = window.set_focus();
         let _ = window.emit("settings:navigate", page);
-        return;
+        return Ok(());
     }
-    // Building a webview inside the tray menu callback blocks the first click,
-    // so the window is normally pre-created at startup; this is a fallback.
-    match build_settings_window(app) {
-        Ok(window) => {
-            let _ = window.show();
-            let _ = window.set_focus();
-            let _ = window.emit("settings:navigate", page);
+    // Windows builds create the window on first open: wry only registers the
+    // drop target when a dynamic window is born visible (tauri-apps/tauri#14643).
+    let window =
+        build_settings_window(app, true, Some(page)).map_err(|error| error.to_string())?;
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
+
+fn open_settings_window(app: &AppHandle, page: Option<&str>) {
+    let app = app.clone();
+    let page = page.map(str::to_owned);
+    if let Err(error) = app.clone().run_on_main_thread(move || {
+        if let Err(error) = open_settings_window_on_main(&app, page.as_deref()) {
+            log_line(&format!("[settings] failed to open window: {error}"));
         }
-        Err(error) => log_line(&format!("[settings] failed to open window: {error}")),
+    }) {
+        log_line(&format!("[settings] failed to queue window: {error}"));
     }
 }
 
@@ -1868,11 +1917,14 @@ async fn focus_pet(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-async fn toggle_settings_window(app: AppHandle) -> Result<(), String> {
+fn toggle_settings_window_on_main(app: &AppHandle) -> Result<(), String> {
     let window = match app.get_webview_window("settings") {
         Some(window) => window,
-        None => build_settings_window(&app).map_err(|error| error.to_string())?,
+        None => {
+            let window =
+                build_settings_window(app, true, None).map_err(|error| error.to_string())?;
+            return window.set_focus().map_err(|error| error.to_string());
+        }
     };
     let visible = window.is_visible().map_err(|error| error.to_string())?;
     let minimized = window.is_minimized().map_err(|error| error.to_string())?;
@@ -1883,6 +1935,20 @@ async fn toggle_settings_window(app: AppHandle) -> Result<(), String> {
         window.show().map_err(|error| error.to_string())?;
         window.set_focus().map_err(|error| error.to_string())
     }
+}
+
+#[tauri::command]
+async fn toggle_settings_window(app: AppHandle) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.clone()
+        .run_on_main_thread(move || {
+            let _ = tx.send(toggle_settings_window_on_main(&app));
+        })
+        .map_err(|error| error.to_string())?;
+    let received = tauri::async_runtime::spawn_blocking(move || rx.recv().ok())
+        .await
+        .map_err(|error| error.to_string())?;
+    received.unwrap_or_else(|| Err("settings_window_unavailable".to_string()))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2054,7 +2120,8 @@ pub fn run() {
                 });
             }
 
-            if let Err(error) = build_settings_window(app.handle()) {
+            #[cfg(not(target_os = "windows"))]
+            if let Err(error) = build_settings_window(app.handle(), false, None) {
                 log_line(&format!("[settings] failed to preload window: {error}"));
             }
 
@@ -2089,6 +2156,7 @@ pub fn run() {
             create_user_skin,
             inspect_user_skin_package,
             read_dropped_package,
+            pick_skin_package,
             list_user_skins,
             rename_user_skin,
             delete_user_skin,

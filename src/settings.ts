@@ -123,6 +123,7 @@ let draftPackage = "";
 let draftAutoName = "";
 let draftLoadToken = 0;
 let creatingSkin = false;
+let draftPicking = false;
 const characterList = document.querySelector<HTMLElement>("#character-list")!;
 const accessoryList = document.querySelector<HTMLElement>("#accessory-list")!;
 const accessoriesEmpty = document.querySelector<HTMLElement>("#accessories-empty")!;
@@ -1295,6 +1296,30 @@ draftInput.addEventListener("change", () => {
   if (file) void loadDraft({ kind: "file", file });
 });
 
+if (isTauri && isWindows) {
+  // WebView2's renderer runs without the elevated token, so its file input cannot
+  // open a picker while the pet is elevated; the host process shows the dialog.
+  draftSlot.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (creatingSkin || draftPicking) return;
+    draftPicking = true;
+    void invoke<string | null>("pick_skin_package")
+      .then((path) => {
+        if (path) void loadDraft({ kind: "path", path });
+      })
+      .catch((error) => {
+        console.warn("failed to open skin package picker", error);
+        if (draftSlot.dataset.state === "loaded") return;
+        draftSlot.dataset.state = "error";
+        setDraftHint("settings.create.err.pick");
+        updateCreateState();
+      })
+      .finally(() => {
+        draftPicking = false;
+      });
+  });
+}
+
 const PACKAGE_MAX_BYTES = 64 * 1024 * 1024;
 // Rust 侧错误码带的是槽位，界面按包内文件名报缺。
 const SLOT_FILES: Record<string, string> = {
@@ -1830,6 +1855,15 @@ document.addEventListener("keydown", (event) => {
 });
 
 async function init() {
+  const requestedPage = new URLSearchParams(window.location.search).get("page");
+  if (
+    requestedPage === "general" ||
+    requestedPage === "characters" ||
+    requestedPage === "create" ||
+    requestedPage === "playground"
+  ) {
+    switchPage(requestedPage);
+  }
   if (isTauri) {
     try {
       appVersion = await getVersion();
